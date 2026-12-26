@@ -31,7 +31,7 @@ That is a different storage architecture, not a cosmetic option. It would requir
 
 Each iframe has an independent load generation. A snapshot is accepted only after that exact frame reports that the workspace document has hydrated; replacing a frame invalidates pending readiness and snapshot waiters from the previous document. Overlapping save requests are coalesced. A failed snapshot leaves the last confirmed vault contents untouched and reports a Notice rather than covering the editor with an error panel.
 
-Marked Markdown workspaces are routed from both `file-open` and `active-leaf-change`. The router briefly retries while Obsidian attaches the Markdown leaf, avoiding a plain Markdown fallback that shows only the guide and page index. The Markdown parser tolerates UTF-8 BOM and CRLF line endings from external editors.
+Marked Markdown workspaces are routed from both `file-open` and `active-leaf-change`. The router briefly retries while Obsidian attaches the Markdown leaf, avoiding a plain Markdown fallback that shows only the guide and page index. The router and parser tolerate UTF-8 BOM and CRLF line endings from external editors. Runtime errors after successful hydration do not invalidate the editor's ready state.
 
 ## Autosave
 

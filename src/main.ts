@@ -168,8 +168,9 @@ export default class OffidiaPlugin extends Plugin {
     if (!marked) {
       try {
         const source = await this.app.vault.cachedRead(file);
-        const header = /^\\uFEFF?---\\r?\\n([\\s\\S]*?)\\r?\\n---(?:\\r?\\n|$)/.exec(source);
-        marked = !!header && /^offidia-workspace:\\s*(?:true|1|yes)\\s*$/im.test(header[1]);
+        const markdownSource = source.charCodeAt(0) === 0xFEFF ? source.slice(1) : source;
+        const header = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(markdownSource);
+        marked = !!header && /^offidia-workspace:\s*(?:true|1|yes)\s*$/im.test(header[1]);
       } catch {
         return;
       }
@@ -246,7 +247,15 @@ class OffidiaView extends TextFileView {
       case "page-opened": this.currentPageId=stringValue(message.payload?.pageId,this.currentPageId); break;
       case "save-now": void this.save(); break;
       case "save-as": this.duplicateWorkspaceAction(this); break;
-      case "error": { this.loading=false;this.editorReadiness.markFailed(this.frameGeneration);this.showError(stringValue(message.payload?.message,"The Offidia engine reported an error."));const requestId=stringValue(message.payload?.requestId,"");if(requestId)this.resolveSnapshotWaiter(requestId,false);break; }
+      case "error": {
+        const wasLoading = this.loading;
+        this.loading = false;
+        if (wasLoading) this.editorReadiness.markFailed(this.frameGeneration);
+        this.showError(stringValue(message.payload?.message,"The Offidia engine reported an error."));
+        const requestId=stringValue(message.payload?.requestId,"");
+        if(requestId)this.resolveSnapshotWaiter(requestId,false);
+        break;
+      }
     }
   };
   private readonly createWorkspaceAction: () => void;

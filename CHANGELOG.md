@@ -5,7 +5,7 @@
 - Gate snapshots on the current iframe generation finishing document hydration; stale or booting frames cannot acknowledge saves.
 - Coalesce overlapping saves and report snapshot failures without covering the editor UI.
 - Retry marked Markdown workspace routing after leaf activation so `.offidia.md` files do not remain in the plain Markdown guide view.
-- Accept UTF-8 BOM and CRLF output from external Markdown editors.
+- Accept UTF-8 BOM and CRLF output from external Markdown editors; prevent post-load runtime errors from invalidating an already-ready editor.
 - Add iframe lifecycle and external-editor regression tests.
 
 ## 0.1.4

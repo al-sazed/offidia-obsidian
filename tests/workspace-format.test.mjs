@@ -97,7 +97,7 @@ test("Markdown workspace is a normal Markdown file with a round-trippable hidden
 test("Markdown workspace parser accepts UTF-8 BOM and CRLF from external editors", () => {
   const document = createBlankDocument("External edit", "external-edit");
   const markdown = serializeMarkdownWorkspace(document, [], "1.4.1");
-  const externalEditorOutput = "\\uFEFF" + markdown.replace(/\\n/g, "\\r\\n");
+  const externalEditorOutput = "\uFEFF" + markdown.replace(/\n/g, "\r\n");
   const parsed = parseWorkspace(externalEditorOutput, "External edit", "External edit.offidia.md");
   assert.deepEqual(parsed.document, document);
 });
@@ -233,6 +233,17 @@ test("Markdown workspace routing retries after the active leaf changes", () => {
   assert.ok(main.includes(`this.registerEvent(this.app.workspace.on("active-leaf-change"`));
   assert.ok(main.includes("for (let attempt = 0; attempt < 8; attempt++)"));
   assert.ok(main.includes("window.setTimeout(resolve, 50)"));
+});
+
+test("runtime errors after hydration do not poison save readiness", async () => {
+  const readiness = new EditorReadiness();
+  const generation = readiness.begin();
+  assert.equal(readiness.markReady(generation), true);
+  assert.equal(readiness.markFailed(generation), false);
+  assert.equal(await readiness.wait(generation, 1), true);
+  const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
+  assert.ok(main.includes("const wasLoading = this.loading"));
+  assert.ok(main.includes("if (wasLoading) this.editorReadiness.markFailed(this.frameGeneration)"));
 });
 
 test("save acknowledgements are correlated to the exact snapshot request", () => {

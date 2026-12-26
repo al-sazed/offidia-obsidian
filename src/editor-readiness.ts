@@ -16,14 +16,14 @@ export class EditorReadiness {
   }
 
   markReady(generation: number): boolean {
-    if (generation !== this.generation || this.state === "failed") return false;
+    if (generation !== this.generation || this.state !== "loading") return false;
     this.state = "ready";
     this.settleWaiters(true);
     return true;
   }
 
   markFailed(generation: number): boolean {
-    if (generation !== this.generation) return false;
+    if (generation !== this.generation || this.state !== "loading") return false;
     this.state = "failed";
     this.settleWaiters(false);
     return true;
