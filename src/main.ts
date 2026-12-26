@@ -13,6 +13,12 @@ export default class OffidiaPlugin extends Plugin {
     this.registerExtensions(["offidia"], VIEW_TYPE_OFFIDIA);
     this.addRibbonIcon("file-plus-2", "Create Offidia workspace", () => { void this.createWorkspace(); });
     this.addCommand({ id:"create-workspace", name:"Create new workspace", callback:()=>this.createWorkspace() });
+    this.addCommand({ id:"create-subpage", name:"Create subpage in active Offidia workspace", checkCallback:(checking)=>{
+      const view=this.app.workspace.getActiveViewOfType(OffidiaView); if(!view)return false; if(!checking)view.createSubpage(); return true;
+    }});
+    this.addCommand({ id:"create-root-page", name:"Create top-level page in active Offidia workspace", checkCallback:(checking)=>{
+      const view=this.app.workspace.getActiveViewOfType(OffidiaView); if(!view)return false; if(!checking)view.createTopLevelPage(); return true;
+    }});
     this.addCommand({ id:"toggle-edit-mode", name:"Toggle editing mode", checkCallback:(checking)=>{
       const view=this.app.workspace.getActiveViewOfType(OffidiaView); if(!view)return false; if(!checking)view.toggleMode(); return true;
     }});
@@ -114,6 +120,8 @@ class OffidiaView extends TextFileView {
     for (const finish of [...this.snapshotWaiters]) finish();
   }
   toggleMode():void{this.postToFrame("toggle-mode");}
+  createSubpage():void{this.postToFrame("create-subpage");}
+  createTopLevelPage():void{this.postToFrame("create-root-page");}
   private createFrame():void{
     if(!this.root)return;this.frame?.remove();
     const frame=document.createElement("iframe");
