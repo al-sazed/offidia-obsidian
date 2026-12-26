@@ -43,7 +43,7 @@ Obsidian's generic **New note** command continues to create a Markdown note. It 
 
 We are deliberately not mirroring every subpage to an editable Markdown file by default: that would create two sources of truth for page IDs, hierarchy, database relations, templates, and embedded assets. Obsidian can resolve page-level block links and backlinks to the containing workspace file; its graph still treats the workspace as one file, not one node per Offidia page. Separate page files or graph nodes require a different storage/synchronization design.
 
-See [the workspace/page model decision](docs/workspace-page-model.md).
+See [the workspace/page model decision](docs/workspace-page-model.md) and the [Notion capability comparison](docs/notion-parity-audit.md).
 
 ## Compatibility and data safety
 
