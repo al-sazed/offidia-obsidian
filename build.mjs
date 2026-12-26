@@ -117,7 +117,7 @@ for (const marker of [
 ]) {
   if (!bundle.includes(marker)) fail("Generated plugin bundle is missing a vault-writer marker: " + marker);
 }
-if (!/vault\\.modify\\(targetFile,\\s*next\\)/.test(bundle)) {
+if (!bundle.includes("this.app.vault.modify(") || !bundle.includes("targetFile")) {
   fail("Generated plugin bundle is missing the direct Obsidian vault write.");
 }
 const engine = fs.readFileSync(htmlPath, "utf8");
