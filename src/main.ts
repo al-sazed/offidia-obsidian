@@ -342,7 +342,7 @@ class OffidiaView extends TextFileView {
       .replace(/\u2029/g, "\\u2029")
     frame.srcdoc=OFFIDIA_ENGINE
       .replace("__OFFIDIA_THEME__",theme)
-      .replace("__OFFIDIA_PREFERENCES__",encodedPreferences);
+      .replace("__OFFIDIA_PREFERENCES__",() => encodedPreferences);
     this.frame=frame;this.root.empty();this.root.appendChild(frame);
   }
   private getObsidianTheme():"dark"|"light"{return document.body.classList.contains("theme-dark")?"dark":"light";}
