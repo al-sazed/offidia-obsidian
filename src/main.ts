@@ -298,7 +298,7 @@ class OffidiaView extends TextFileView {
       const title=(this.file?.basename??"Untitled").replace(/\.offidia$/i,""), stableId=this.file?.path??title;
       const workspace=parseWorkspace(this.data,title,stableId);
       this.engineVersion=workspace.engineVersion??this.engineVersion;
-      this.currentPageId=workspace.document.home || "";
+      this.currentPageId=typeof workspace.document.home === "string" ? workspace.document.home : "";
       this.loading=true;this.postToFrame("load",{document:workspace.document,plugins:workspace.plugins});
     }catch(error){this.loading=false;this.showError(errorMessage(error));}
   }
