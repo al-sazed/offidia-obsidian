@@ -1,1 +1,48 @@
-# offlidia-obsidian
+# Offidia for Obsidian
+
+Use Offidia workspaces as native `.offidia` files inside an Obsidian vault.
+
+> **Development status:** early development. This is not yet a stable or community-published plugin. Keep backups of important workspaces and do not use it as the only copy of important data.
+
+## Current design
+
+- Obsidian owns the workspace file and its save lifecycle.
+- Each `.offidia` file opens in a dedicated `TextFileView`.
+- The Offidia application engine is bundled into the plugin, not copied into every workspace.
+- The engine runs in a sandboxed iframe and communicates with Obsidian through a small, versioned message protocol.
+- Switching files recreates the iframe to avoid leaking in-memory state or assets between workspaces.
+- Existing standalone Offidia HTML files and legacy Offidia document JSON can be imported by opening them as `.offidia` files.
+- Password-encrypted Offidia files are rejected without modification until encryption is integrated end-to-end.
+- Embedded Offidia extensions are preserved as data but are not executed in this build.
+- Automatic Offidia self-update checks are disabled. Plugin updates must come through Obsidian/plugin releases.
+
+## Build
+
+Requirements: Node.js 22 or newer and npm.
+
+```sh
+npm ci
+npm run verify
+```
+
+The build uses the pinned Offidia source snapshot in `vendor/offidia`. It applies a small embedded-host patch to a temporary build copy, invokes Offidia's own deterministic HTML assembler, then bundles the result into `main.js`.
+
+## Install for local testing
+
+1. Run `npm run build`.
+2. Copy `main.js`, `manifest.json`, and `styles.css` into `<vault>/.obsidian/plugins/offidia-obsidian/`.
+3. Restart Obsidian or reload plugins.
+4. Enable **Offidia** in Community plugins.
+5. Use the ribbon button or command **Offidia: Create new workspace**.
+
+## Compatibility and data safety
+
+The `.offidia` container currently stores the Offidia document JSON, plugin-block payloads, and pinned engine version. The parser also accepts a standalone Offidia HTML document and legacy Offidia JSON.
+
+Encrypted workspaces are intentionally unsupported. The plugin refuses to load them rather than risk writing plaintext over an encrypted file. Very large workspaces still need dedicated memory/size testing in Obsidian; do not assume Offidia's standalone multi-gigabyte asset limits automatically apply to Obsidian's text-file view.
+
+## Upstream
+
+The bundled editor is based on [Offidia](https://github.com/cr545l/offidia), pinned to commit `1d9d78f4c65ddd2382be59bf8a56192da2cbec34`. Its upstream MIT license is retained at `vendor/offidia/LICENSE`.
+
+This project is an independent integration and is not affiliated with or endorsed by the Offidia author.

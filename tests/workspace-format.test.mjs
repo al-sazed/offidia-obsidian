@@ -1,0 +1,41 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseWorkspace, serializeWorkspace, createBlankDocument } from "../src/workspace-format.ts";
+
+test("empty file creates a minimal blank Offidia document", () => {
+  const parsed = parseWorkspace("", "Ideas", "Ideas.offidia");
+  assert.equal(parsed.document.format, "offidia/notes");
+  assert.equal(parsed.document.title, "Ideas");
+  assert.equal(parsed.document.pages.length, 1);
+  assert.equal(parsed.document.pages[0].blocks.length, 1);
+});
+test("legacy Offidia JSON preserves unknown fields", () => {
+  const legacy = {format:"offidia/notes",version:1,docId:"legacy",title:"Legacy",home:"p1",pages:[{id:"p1",title:"Home",parent:null,blocks:[],customField:"keep"}],assets:{image:"data:image/png;base64,AAAA"},customTopLevel:{keep:true}};
+  const parsed = parseWorkspace(JSON.stringify(legacy), "Legacy", "legacy");
+  assert.equal(parsed.document.customTopLevel.keep, true);
+  assert.equal(parsed.document.pages[0].customField, "keep");
+  assert.equal(parsed.document.assets.image, "data:image/png;base64,AAAA");
+});
+test("container round-trips document and plugin payloads", () => {
+  const document = createBlankDocument("Round trip", "round-trip");
+  const plugins = [{text:'{"manifest":{"id":"sample"},"main":"void 0"}',off:true}];
+  const parsed = parseWorkspace(serializeWorkspace(document,plugins,"1.4.0"),"Round trip","round-trip");
+  assert.deepEqual(parsed.document,document);
+  assert.deepEqual(parsed.plugins,plugins);
+  assert.equal(parsed.engineVersion,"1.4.0");
+});
+test("standalone Offidia HTML imports document, assets and plugin blocks", () => {
+  const doc = {format:"offidia/notes",version:1,docId:"html-import",title:"HTML import",home:"p1",pages:[{id:"p1",title:"Home",parent:null,blocks:[]}]};
+  const html = ['<!doctype html>','<script type="application/offidia+json" id="offidia-doc">',JSON.stringify(doc),'</script>','<script type="application/offidia+asset" data-key="image-1">data:image/png;base64,AAAA</script>','<script type="application/offidia+plugin" data-id="demo" data-off>{"manifest":{"id":"demo"},"main":"void 0"}</script>'].join("");
+  const parsed = parseWorkspace(html,"Imported","imported");
+  assert.equal(parsed.document.assets["image-1"],"data:image/png;base64,AAAA");
+  assert.equal(parsed.plugins.length,1);
+  assert.equal(parsed.plugins[0].off,true);
+});
+test("encrypted workspaces are rejected instead of rewritten as plaintext", () => {
+  const encrypted = JSON.stringify({format:"offidia/encrypted",version:1,docId:"locked",cipher:"AES-256-GCM"});
+  assert.throws(()=>parseWorkspace(encrypted,"Locked","locked"),/password-encrypted/);
+});
+test("malformed workspace JSON is rejected", () => {
+  assert.throws(()=>parseWorkspace("{bad","Broken","broken"),/not valid JSON/);
+});

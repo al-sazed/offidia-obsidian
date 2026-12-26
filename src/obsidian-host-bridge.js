@@ -1,0 +1,30 @@
+(() => {
+  "use strict";
+  const CHANNEL="offidia-obsidian",PROTOCOL=1;
+  let hydrating=false,changeTimer=0;
+  const post=(type,payload={})=>window.parent.postMessage({channel:CHANNEL,protocol:PROTOCOL,type,payload},"*");
+  const pluginBlocks=()=>PLG.list.map(plugin=>({text:typeof plugin.text==="string"?plugin.text:"",off:plugin.off===true})).filter(plugin=>plugin.text.length>0);
+  const sendSnapshot=()=>post("state",{document:window.offidia.doc(),plugins:pluginBlocks(),engineVersion:APP_VERSION,encrypted:encOn()});
+  const loadWorkspace=payload=>{
+    if(!payload||typeof payload!=="object"||!payload.document)throw new Error("The host did not provide a valid workspace document.");
+    if(payload.document.format==="offidia/encrypted")throw new Error("Password-encrypted Offidia workspaces are not supported in this build.");
+    hydrating=true;
+    try{PLG.list=plgListOf(Array.isArray(payload.plugins)?payload.plugins:[]);if(!window.offidia.loadDoc(payload.document))throw new Error("Offidia rejected the workspace document.");window.offidia.setMode("edit");}
+    finally{hydrating=false;}
+    post("loaded",{engineVersion:APP_VERSION});
+  };
+  window.addEventListener("message",event=>{
+    if(event.source!==window.parent)return;
+    const message=event.data;if(!message||message.channel!==CHANNEL||message.protocol!==PROTOCOL)return;
+    try{
+      switch(message.type){
+        case "load":loadWorkspace(message.payload);break;
+        case "snapshot":sendSnapshot();break;
+        case "toggle-mode":{const mode=window.offidia.status().mode==="edit"?"view":"edit";window.offidia.setMode(mode);post("mode",{mode});break;}
+        case "set-mode":if(message.payload?.mode==="edit"||message.payload?.mode==="view"){window.offidia.setMode(message.payload.mode);post("mode",{mode:message.payload.mode});}break;
+      }
+    }catch(error){post("error",{message:error instanceof Error?error.message:String(error)});}
+  });
+  changeHooks.push(()=>{if(hydrating)return;window.clearTimeout(changeTimer);changeTimer=window.setTimeout(()=>post("changed"),250);});
+  post("ready",{engineVersion:APP_VERSION,protocol:PROTOCOL});
+})();

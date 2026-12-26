@@ -1,0 +1,18 @@
+{
+  "name": "offidia-obsidian",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Offidia workspaces as native Obsidian files",
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "tsc --noEmit",
+    "test": "node --import tsx --test tests/*.test.mjs",
+    "verify": "npm run check && npm test && npm run build"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "obsidian": "^1.8.7",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3"
+  }
+}

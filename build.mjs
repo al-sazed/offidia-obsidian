@@ -1,0 +1,54 @@
+import fs from "node:fs";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+
+const root = path.dirname(fileURLToPath(import.meta.url));
+const vendor = path.join(root, "vendor", "offidia");
+const work = path.join(root, ".build", "offidia");
+const htmlPath = path.join(root, ".build", "offidia.html");
+function fail(message) { console.error("[build] " + message); process.exit(1); }
+
+if (!fs.existsSync(path.join(vendor, "tools", "build.mjs"))) fail("Pinned Offidia source is missing. Run git submodule update --init --recursive.");
+fs.rmSync(path.join(root, ".build"), { recursive: true, force: true });
+fs.mkdirSync(path.dirname(work), { recursive: true });
+fs.cpSync(vendor, work, { recursive: true, filter: (source) => path.basename(source) !== ".git" });
+
+const bootPath = path.join(work, "src", "js", "boot.js");
+let boot = fs.readFileSync(bootPath, "utf8");
+if (!(boot.match(/\bupdInit\(\)/g) || []).length) fail("Could not find the expected Offidia updater startup hook.");
+boot = boot.replace(/\bupdInit\(\)/g, "/* Obsidian host owns updates. */");
+fs.writeFileSync(bootPath, boot);
+
+const pluginsPath = path.join(work, "src", "js", "plugins-core.js");
+let plugins = fs.readFileSync(pluginsPath, "utf8");
+const safePattern = /const plgSafeUrl = \(\(\) => \{ try \{ return new URLSearchParams\(location\.search\)\.get\('plugins'\) === 'off' \} catch \{ return false \} \}\)\(\)/;
+if (!safePattern.test(plugins)) fail("Could not find the expected Offidia embedded-plugin safety switch.");
+plugins = plugins.replace(safePattern, "const plgSafeUrl = true");
+fs.writeFileSync(pluginsPath, plugins);
+
+const draftPath = path.join(work, "src", "js", "browser-draft.js");
+let drafts = fs.readFileSync(draftPath, "utf8");
+const draftHook = /function checkDraft\(\) \{\s*const r = draftNext\(draftList\(S\.doc\.docId\), draftAutoOn\(\)\)[\s\S]*?\n\}/;
+if (!draftHook.test(drafts)) fail("Could not locate the expected browser-draft startup hook.");
+drafts = drafts.replace(draftHook, "function checkDraft() { return false } // Obsidian owns durable persistence.");
+fs.writeFileSync(draftPath, drafts);
+
+const result = spawnSync(process.execPath, ["tools/build.mjs", "--reset-doc", "--out", htmlPath], { cwd: work, stdio: "inherit" });
+if (result.status !== 0) fail("The upstream Offidia build failed.");
+
+let html = fs.readFileSync(htmlPath, "utf8");
+const bridge = fs.readFileSync(path.join(root, "src", "obsidian-host-bridge.js"), "utf8");
+const close = "\n})();\n</script>";
+if (!html.includes(close)) fail("Could not locate the Offidia runtime closure.");
+html = html.replace(close, "\n" + bridge + close);
+
+const storageShim = '<script>\n(() => {\n const data = new Map();\n const storage = { get length() { return data.size; }, key(i) { return [...data.keys()][i] ?? null; }, getItem(k) { k = String(k); return data.has(k) ? data.get(k) : null; }, setItem(k,v) { data.set(String(k),String(v)); }, removeItem(k) { data.delete(String(k)); }, clear() { data.clear(); } };\n try { Object.defineProperty(window,"localStorage",{configurable:false,value:storage}); } catch {}\n try { Object.defineProperty(window,"sessionStorage",{configurable:false,value:storage}); } catch {}\n})();\n</script>\n';
+const marker = "<script>\n'use strict';";
+if (!html.includes(marker)) fail("Could not locate the Offidia application script.");
+html = html.replace(marker, storageShim + marker);
+fs.writeFileSync(htmlPath, html, "utf8");
+
+await build({ entryPoints:[path.join(root,"src","main.ts")], bundle:true, platform:"browser", format:"cjs", target:"es2020", outfile:path.join(root,"main.js"), external:["obsidian"], loader:{".html":"text"}, sourcemap:false, legalComments:"none" });
+console.log("[build] Offidia engine embedded and main.js generated.");

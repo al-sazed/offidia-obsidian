@@ -1,0 +1,127 @@
+import { Notice, Plugin, TextFileView, WorkspaceLeaf } from "obsidian";
+import OFFIDIA_ENGINE from "../.build/offidia.html";
+import { parseWorkspace, serializeWorkspace, type OffidiaPluginBlock, type WorkspacePayload } from "./workspace-format";
+
+const VIEW_TYPE_OFFIDIA = "offidia-workspace";
+const CHANNEL = "offidia-obsidian";
+const PROTOCOL = 1;
+interface HostMessage { channel: string; protocol: number; type: string; payload?: Record<string, unknown>; }
+
+export default class OffidiaPlugin extends Plugin {
+  async onload(): Promise<void> {
+    this.registerView(VIEW_TYPE_OFFIDIA, (leaf: WorkspaceLeaf) => new OffidiaView(leaf));
+    this.registerExtensions(["offidia"], VIEW_TYPE_OFFIDIA);
+    this.addRibbonIcon("layout-dashboard", "Create Offidia workspace", () => { void this.createWorkspace(); });
+    this.addCommand({ id:"create-workspace", name:"Create new workspace", callback:()=>this.createWorkspace() });
+    this.addCommand({ id:"toggle-edit-mode", name:"Toggle editing mode", checkCallback:(checking)=>{
+      const view=this.app.workspace.getActiveViewOfType(OffidiaView); if(!view)return false; if(!checking)view.toggleMode(); return true;
+    }});
+    this.addCommand({ id:"save-workspace", name:"Save active workspace", checkCallback:(checking)=>{
+      const view=this.app.workspace.getActiveViewOfType(OffidiaView); if(!view)return false; if(!checking)view.save(); return true;
+    }});
+  }
+  private async createWorkspace(): Promise<void> {
+    let path="Untitled.offidia", suffix=2;
+    while(this.app.vault.getAbstractFileByPath(path)){path="Untitled "+suffix+".offidia";suffix++;}
+    try { const file=await this.app.vault.create(path,""); await this.app.workspace.getLeaf(true).openFile(file); }
+    catch(error){new Notice("Could not create an Offidia workspace: "+errorMessage(error));}
+  }
+}
+
+class OffidiaView extends TextFileView {
+  private frame: HTMLIFrameElement | null=null;
+  private root: HTMLDivElement | null=null;
+  private engineVersion="unknown";
+  private lastError="";
+  private initialSavePending=false;
+  private loading=false;
+  private readonly onWindowMessage=(event:MessageEvent<HostMessage>):void=>{
+    if(!this.frame||event.source!==this.frame.contentWindow)return;
+    const message=event.data;
+    if(!message||message.channel!==CHANNEL||message.protocol!==PROTOCOL)return;
+    switch(message.type){
+      case "ready":
+        this.engineVersion=stringValue(message.payload?.engineVersion,"unknown");
+        this.loadIntoFrame(); break;
+      case "loaded":
+        this.engineVersion=stringValue(message.payload?.engineVersion,this.engineVersion);
+        this.loading=false;
+        if(this.initialSavePending){this.initialSavePending=false;this.postToFrame("snapshot");}
+        break;
+      case "changed": if(!this.loading)this.postToFrame("snapshot"); break;
+      case "state": this.acceptSnapshot(message.payload); break;
+      case "error": this.loading=false;this.showError(stringValue(message.payload?.message,"The Offidia engine reported an error."));break;
+    }
+  };
+  constructor(leaf:WorkspaceLeaf){super(leaf);}
+  getViewType():string{return VIEW_TYPE_OFFIDIA;}
+  getDisplayText():string{return this.file?this.file.basename:"Offidia";}
+  getIcon():string{return "layout-dashboard";}
+  async onOpen():Promise<void>{
+    this.contentEl.empty();this.contentEl.addClass("offidia-view-container");
+    this.root=this.contentEl.createDiv({cls:"offidia-view-root"});
+    window.addEventListener("message",this.onWindowMessage);this.createFrame();
+  }
+  async onClose():Promise<void>{
+    window.removeEventListener("message",this.onWindowMessage);
+    this.frame?.remove();this.frame=null;this.root?.remove();this.root=null;
+  }
+  getViewData():string{return this.data;}
+  setViewData(data:string,clear:boolean):void{
+    this.data=data;this.initialSavePending=clear&&data.trim().length===0;this.createFrame();
+  }
+  clear():void{this.data="";this.initialSavePending=true;this.createFrame();}
+  save():void{this.postToFrame("snapshot");}
+  toggleMode():void{this.postToFrame("toggle-mode");}
+  private createFrame():void{
+    if(!this.root)return;this.frame?.remove();
+    const frame=document.createElement("iframe");
+    frame.className="offidia-view-frame";frame.title="Offidia workspace";
+    frame.setAttribute("sandbox","allow-scripts allow-forms");
+    frame.setAttribute("referrerpolicy","no-referrer");
+    frame.setAttribute("aria-label","Offidia workspace editor");
+    frame.srcdoc=OFFIDIA_ENGINE;this.frame=frame;this.root.empty();this.root.appendChild(frame);
+  }
+  private loadIntoFrame():void{
+    try{
+      const title=this.file?.basename??"Untitled", stableId=this.file?.path??title;
+      const workspace=parseWorkspace(this.data,title,stableId);
+      this.engineVersion=workspace.engineVersion??this.engineVersion;
+      this.loading=true;this.postToFrame("load",{document:workspace.document,plugins:workspace.plugins});
+    }catch(error){this.loading=false;this.showError(errorMessage(error));}
+  }
+  private acceptSnapshot(payload:Record<string,unknown>|undefined):void{
+    if(!payload||this.loading)return;
+    if(payload.encrypted===true){
+      this.showError("Offidia encryption is not yet integrated with Obsidian storage. Saving is paused to prevent plaintext from replacing an encrypted workspace.");return;
+    }
+    try{
+      const document=payload.document;
+      if(!document||typeof document!=="object")throw new Error("The Offidia engine returned an invalid document snapshot.");
+      const plugins=normalizePluginPayload(payload.plugins);
+      const engineVersion=stringValue(payload.engineVersion,this.engineVersion);
+      const next=serializeWorkspace(document as WorkspacePayload["document"],plugins,engineVersion);
+      if(next!==this.data){this.data=next;this.requestSave();}
+      this.clearError();
+    }catch(error){this.showError(errorMessage(error));}
+  }
+  private postToFrame(type:string,payload:Record<string,unknown>={}):void{
+    this.frame?.contentWindow?.postMessage({channel:CHANNEL,protocol:PROTOCOL,type,payload},"*");
+  }
+  private showError(message:string):void{
+    if(message===this.lastError)return;this.lastError=message;new Notice("Offidia: "+message,10000);
+    if(this.root){
+      let notice=this.root.querySelector<HTMLDivElement>(".offidia-view-error");
+      if(!notice)notice=this.root.createDiv({cls:"offidia-view-error",attr:{role:"alert"}});
+      notice.setText(message);
+    }
+  }
+  private clearError():void{this.lastError="";this.root?.querySelector(".offidia-view-error")?.remove();}
+}
+function normalizePluginPayload(value:unknown):OffidiaPluginBlock[]{
+  if(!Array.isArray(value))return [];
+  return value.filter((entry):entry is OffidiaPluginBlock=>typeof entry==="object"&&entry!==null&&typeof(entry as OffidiaPluginBlock).text==="string"&&(entry as OffidiaPluginBlock).text.length>0)
+    .map(entry=>({text:entry.text,off:entry.off===true}));
+}
+function stringValue(value:unknown,fallback:string):string{return typeof value==="string"&&value.length>0?value:fallback;}
+function errorMessage(error:unknown):string{return error instanceof Error?error.message:String(error);}
