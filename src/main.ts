@@ -9,9 +9,9 @@ interface HostMessage { channel: string; protocol: number; type: string; payload
 
 export default class OffidiaPlugin extends Plugin {
   async onload(): Promise<void> {
-    this.registerView(VIEW_TYPE_OFFIDIA, (leaf: WorkspaceLeaf) => new OffidiaView(leaf));
+    this.registerView(VIEW_TYPE_OFFIDIA, (leaf: WorkspaceLeaf) => new OffidiaView(leaf, () => this.createWorkspace()));
     this.registerExtensions(["offidia"], VIEW_TYPE_OFFIDIA);
-    this.addRibbonIcon("layout-dashboard", "Create Offidia workspace", () => { void this.createWorkspace(); });
+    this.addRibbonIcon("file-plus-2", "Create Offidia workspace", () => { void this.createWorkspace(); });
     this.addCommand({ id:"create-workspace", name:"Create new workspace", callback:()=>this.createWorkspace() });
     this.addCommand({ id:"toggle-edit-mode", name:"Toggle editing mode", checkCallback:(checking)=>{
       const view=this.app.workspace.getActiveViewOfType(OffidiaView); if(!view)return false; if(!checking)view.toggleMode(); return true;
@@ -56,13 +56,15 @@ class OffidiaView extends TextFileView {
       case "error": this.loading=false;this.showError(stringValue(message.payload?.message,"The Offidia engine reported an error."));break;
     }
   };
-  constructor(leaf:WorkspaceLeaf){super(leaf);}
+  private readonly createWorkspaceAction: () => void;
+  constructor(leaf:WorkspaceLeaf,createWorkspaceAction:()=>void){super(leaf);this.createWorkspaceAction=createWorkspaceAction;}
   getViewType():string{return VIEW_TYPE_OFFIDIA;}
   getDisplayText():string{return this.file?this.file.basename:"Offidia";}
   getIcon():string{return "layout-dashboard";}
   async onOpen():Promise<void>{
     this.contentEl.empty();this.contentEl.addClass("offidia-view-container");
     this.root=this.contentEl.createDiv({cls:"offidia-view-root"});
+    this.addAction("plus","Create another Offidia workspace",()=>this.createWorkspaceAction());
     window.addEventListener("message",this.onWindowMessage);
     this.themeObserver = new MutationObserver(() => this.syncTheme());
     this.themeObserver.observe(document.body, { attributes:true, attributeFilter:["class"] });
@@ -115,7 +117,7 @@ class OffidiaView extends TextFileView {
   private createFrame():void{
     if(!this.root)return;this.frame?.remove();
     const frame=document.createElement("iframe");
-    frame.className="offidia-view-frame";frame.title="Offidia workspace";
+    frame.className="offidia-view-frame";frame.title="";
     frame.setAttribute("sandbox","allow-scripts allow-forms allow-downloads");
     frame.setAttribute("referrerpolicy","no-referrer");
     frame.setAttribute("aria-label","Offidia workspace editor");

@@ -14,7 +14,7 @@ Use Offidia workspaces as native `.offidia` files inside an Obsidian vault.
 - Existing standalone Offidia HTML files and legacy Offidia document JSON can be imported by opening them as `.offidia` files.
 - Password-encrypted Offidia files are rejected without modification until encryption is integrated end-to-end.
 - Embedded Offidia extensions are preserved as data but are not executed in this build. Browser-only preferences are temporary for the iframe session; IndexedDB-backed features such as browser file-handle memory are unavailable in the opaque sandbox.
-- Automatic Offidia self-update checks are disabled. Plugin updates must come through Obsidian/plugin releases. Offidia's Ctrl+S shortcut requests a host save instead of downloading a standalone HTML copy.
+- Automatic Offidia self-update checks are disabled. Plugin updates must come through Obsidian/plugin releases. Offidia's Ctrl+S and Save As actions request a host save instead of opening the browser's file picker or downloading a standalone HTML copy. Browser File System Access APIs are disabled inside the sandbox.
 
 ## Build
 
@@ -33,7 +33,7 @@ The build uses the pinned Offidia source snapshot in `vendor/offidia`. It applie
 2. Copy `main.js`, `manifest.json`, and `styles.css` into `<vault>/.obsidian/plugins/offidia-workspaces/`.
 3. Restart Obsidian or reload plugins.
 4. Enable **Offidia** in Community plugins.
-5. Use the ribbon button or command **Offidia: Create new workspace**.
+5. Use the **+** action in an open Offidia tab, the ribbon button, or Command Palette → **Offidia: Create new workspace**. Each new workspace is a separate `.offidia` file in the vault; open existing workspaces from Obsidian's File Explorer.
 
 ## Compatibility and data safety
 

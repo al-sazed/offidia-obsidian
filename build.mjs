@@ -45,6 +45,13 @@ if (!saveCode.includes(saveHook)) fail("Could not locate the expected Offidia sa
 saveCode = saveCode.replace(saveHook, saveHook + "\n  if (window.offidiaObsidianHost) { window.offidiaObsidianHost.requestSave(); return }");
 fs.writeFileSync(savePath, saveCode);
 
+const connectPath = path.join(work, "src", "js", "sync-connect.js");
+let connectCode = fs.readFileSync(connectPath, "utf8");
+const saveAsHook = "async function saveAsNewFile() {";
+if (!connectCode.includes(saveAsHook)) fail("Could not locate the expected Offidia Save As hook.");
+connectCode = connectCode.replace(saveAsHook, saveAsHook + "\n  if (window.offidiaObsidianHost) { window.offidiaObsidianHost.requestSave(); toast(tt('Saved in the Obsidian workspace')); return true }");
+fs.writeFileSync(connectPath, connectCode);
+
 const result = spawnSync(process.execPath, ["tools/build.mjs", "--reset-doc", "--out", htmlPath], { cwd: work, stdio: "inherit" });
 if (result.status !== 0) fail("The upstream Offidia build failed.");
 
@@ -55,9 +62,10 @@ if (!html.includes(close)) fail("Could not locate the Offidia runtime closure.")
 html = html.replace(close, "\n" + bridge + close);
 
 const storageShim = '<script>\n(() => {\n const data = new Map();\n data.set("offidia:theme", JSON.stringify("__OFFIDIA_THEME__"));\n const storage = { get length() { return data.size; }, key(i) { return [...data.keys()][i] ?? null; }, getItem(k) { k = String(k); return data.has(k) ? data.get(k) : null; }, setItem(k,v) { data.set(String(k),String(v)); }, removeItem(k) { data.delete(String(k)); }, clear() { data.clear(); } };\n try { Object.defineProperty(window,"localStorage",{configurable:false,value:storage}); } catch {}\n try { Object.defineProperty(window,"sessionStorage",{configurable:false,value:storage}); } catch {}\n})();\n</script>\n';
+const filePickerShim = '<script>\n(() => {\n for (const key of ["showOpenFilePicker","showSaveFilePicker","showDirectoryPicker"]) { try { Object.defineProperty(window,key,{ configurable:false, value:undefined }); } catch {} }\n})();\n</script>\n';
 const marker = "<script>\n'use strict';";
 if (!html.includes(marker)) fail("Could not locate the Offidia application script.");
-html = html.replace(marker, storageShim + marker);
+html = html.replace(marker, storageShim + filePickerShim + marker);
 fs.writeFileSync(htmlPath, html, "utf8");
 
 await build({ entryPoints:[path.join(root,"src","main.ts")], bundle:true, platform:"browser", format:"cjs", target:"es2020", outfile:path.join(root,"main.js"), external:["obsidian"], loader:{".html":"text"}, sourcemap:false, legalComments:"none" });
