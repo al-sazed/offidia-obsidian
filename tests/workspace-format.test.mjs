@@ -62,7 +62,8 @@ test("standalone save and Save As paths are intercepted by the Obsidian host", (
   const build = readFileSync(new URL("../build.mjs", import.meta.url), "utf8");
   assert.ok(build.includes("async function saveNow()"));
   assert.ok(build.includes("async function saveAsNewFile()"));
-  assert.ok((build.match(/offidiaObsidianHost\.save\(\)/g) || []).length >= 2);
+  assert.ok(build.includes("window.offidiaObsidianHost.save();"));
+  assert.ok(build.includes("window.offidiaObsidianHost.saveAs();"));
 });
 
 
@@ -118,6 +119,7 @@ test("iframe Ctrl+S is captured and delegated to Obsidian host", () => {
   assert.ok(bridge.includes('window.addEventListener("keydown"'));
   assert.ok(bridge.includes('event.stopImmediatePropagation()'));
   assert.ok(bridge.includes('post("save-now")'));
+  assert.ok(bridge.includes('post("save-as")'));
   const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
   assert.ok(main.includes('case "save-now": void this.save(); break;'));
   assert.ok(main.includes("await super.save(clear)"));
@@ -130,4 +132,12 @@ test("legacy conversion is available and preserves the original file", () => {
   assert.ok(main.includes('sourceFile.path.replace(/\\.offidia$/i, ".offidia.md")'));
   assert.ok(main.includes('const target = await this.app.vault.create(targetPath, content)'));
   assert.ok(main.includes('original .offidia file was kept as a backup'));
+});
+
+test("Offidia Save As creates a separate vault workspace without deleting the source", () => {
+  const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
+  assert.ok(main.includes('case "save-as": this.duplicateWorkspaceAction(this); break;'));
+  assert.ok(main.includes("const target = await this.app.vault.create(targetPath, view.getViewData())"));
+  assert.ok(main.includes("await view.leaf.setViewState({ type: VIEW_TYPE_OFFIDIA, state: { file: target.path } })"));
+  assert.ok(main.includes("Workspace copy created:"));
 });
