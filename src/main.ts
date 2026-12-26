@@ -336,7 +336,13 @@ class OffidiaView extends TextFileView {
     frame.setAttribute("referrerpolicy","no-referrer");
     const theme=this.getObsidianTheme();
     frame.style.colorScheme=theme;
-    frame.srcdoc=OFFIDIA_ENGINE.replace("__OFFIDIA_THEME__",theme);
+    const encodedPreferences = JSON.stringify(this.getPreferences())
+      .replace(/</g, "\\u003c")
+      .replace(/\\u2028/g, "\\u2028")
+      .replace(/\\u2029/g, "\\u2029");
+    frame.srcdoc=OFFIDIA_ENGINE
+      .replace("__OFFIDIA_THEME__",theme)
+      .replace("__OFFIDIA_PREFERENCES__",encodedPreferences);
     this.frame=frame;this.root.empty();this.root.appendChild(frame);
   }
   private getObsidianTheme():"dark"|"light"{return document.body.classList.contains("theme-dark")?"dark":"light";}
