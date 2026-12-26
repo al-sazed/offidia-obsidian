@@ -158,7 +158,8 @@ class OffidiaView extends TextFileView {
   private initialSavePending=false;
   private loading=false;
   private themeObserver: MutationObserver | null = null;
-  private readonly snapshotWaiters = new Set<(success: boolean) => void>();
+  private readonly snapshotWaiters = new Map<string, (success: boolean) => void>();
+  private snapshotSequence = 0;
   private currentPageId = "";
   private pendingPageBlockId = "";
   private ephemeralState: Record<string, unknown> = {};
@@ -179,10 +180,15 @@ class OffidiaView extends TextFileView {
         this.postToFrame("snapshot");
         break;
       case "changed": if(!this.loading)this.postToFrame("snapshot"); break;
-      case "state": this.resolveSnapshotWaiters(this.acceptSnapshot(message.payload)); break;
+      case "state": {
+        const requestId = stringValue(message.payload?.requestId, "");
+        if (requestId) this.resolveSnapshotWaiter(requestId, this.acceptSnapshot(message.payload));
+        else this.acceptSnapshot(message.payload);
+        break;
+      }
       case "save-now": void this.save(); break;
       case "save-as": this.duplicateWorkspaceAction(this); break;
-      case "error": this.loading=false;this.showError(stringValue(message.payload?.message,"The Offidia engine reported an error."));this.resolveSnapshotWaiters(false);break;
+      case "error": { this.loading=false;this.showError(stringValue(message.payload?.message,"The Offidia engine reported an error."));const requestId=stringValue(message.payload?.requestId,"");if(requestId)this.resolveSnapshotWaiter(requestId,false);break; }
     }
   };
   private readonly createWorkspaceAction: () => void;
@@ -252,23 +258,24 @@ class OffidiaView extends TextFileView {
 
   private captureSnapshot(timeoutMs = 1600): Promise<boolean> {
     if (!this.frame?.contentWindow || this.loading) return Promise.resolve(false);
+    const requestId = "snapshot-" + (++this.snapshotSequence);
     return new Promise((resolve) => {
       let settled = false;
       const finish = (success: boolean) => {
         if (settled) return;
         settled = true;
         window.clearTimeout(timer);
-        this.snapshotWaiters.delete(finish);
+        this.snapshotWaiters.delete(requestId);
         resolve(success);
       };
       const timer = window.setTimeout(() => finish(false), timeoutMs);
-      this.snapshotWaiters.add(finish);
-      this.postToFrame("snapshot");
+      this.snapshotWaiters.set(requestId, finish);
+      this.postToFrame("snapshot", { requestId });
     });
   }
 
-  private resolveSnapshotWaiters(success: boolean): void {
-    for (const finish of [...this.snapshotWaiters]) finish(success);
+  private resolveSnapshotWaiter(requestId: string, success: boolean): void {
+    this.snapshotWaiters.get(requestId)?.(success);
   }
   toggleMode():void{this.postToFrame("toggle-mode");}
   createSubpage():void{this.postToFrame("create-subpage");}
