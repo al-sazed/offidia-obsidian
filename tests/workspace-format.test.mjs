@@ -245,11 +245,14 @@ test("preference persistence is size-bounded and rejects non-string data", () =>
 test("safe UI preferences persist through Obsidian without copying credentials", () => {
   const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
   const bridge = readFileSync(new URL("../src/obsidian-host-bridge.js", import.meta.url), "utf8");
+  const build = readFileSync(new URL("../build.mjs", import.meta.url), "utf8");
   assert.ok(main.includes("await this.loadData()"));
   assert.ok(main.includes("this.saveData({ version: 1, preferences: this.offidiaPreferences })"));
   assert.ok(bridge.includes('post("preferences-changed",{preferences:safePreferences()})'));
   assert.ok(bridge.includes("restorePreferences(payload.preferences)"));
   assert.ok(bridge.includes("preferences:safePreferences()"));
+  assert.ok(main.includes('replace("__OFFIDIA_PREFERENCES__",encodedPreferences)'));
+  assert.ok(build.includes("const initialPreferences = __OFFIDIA_PREFERENCES__"));
   assert.ok(!bridge.includes("offidia:ai-providers"));
   assert.ok(!bridge.includes("offidia:cloud-auth"));
   assert.ok(!bridge.includes("offidia:plugin-secrets"));
