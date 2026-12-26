@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseWorkspace, serializeWorkspace, createBlankDocument } from "../src/workspace-format.ts";
+import { parseWorkspace, serializeWorkspace, serializeMarkdownWorkspace, createBlankDocument } from "../src/workspace-format.ts";
 
 test("empty file creates a minimal blank Offidia document", () => {
   const parsed = parseWorkspace("", "Ideas", "Ideas.offidia");
@@ -63,4 +63,62 @@ test("standalone save and Save As paths are intercepted by the Obsidian host", (
   assert.ok(build.includes("async function saveNow()"));
   assert.ok(build.includes("async function saveAsNewFile()"));
   assert.ok((build.match(/offidiaObsidianHost\.requestSave\(\)/g) || []).length >= 2);
+});
+
+
+test("Markdown workspace is a normal Markdown file with a round-trippable hidden payload", () => {
+  const document = createBlankDocument("বাংলা Ideas", "বাংলা-Ideas");
+  document.pages.push({
+    id: "child-page",
+    title: "Nested research",
+    parent: "p-home",
+    created: new Date().toISOString(),
+    blocks: [{ id: "child-block", type: "p", html: "Hello from nested page" }]
+  });
+  document.assets = { image: "data:image/png;base64,AAECAw==" };
+  const plugins = [{ text: '{"manifest":{"id":"preserved"}}', off: false }];
+  const markdown = serializeMarkdownWorkspace(document, plugins, "1.4.1");
+
+  assert.match(markdown, /^---\\r?\\noffidia-workspace: true/m);
+  assert.match(markdown, /tags:\\n  - offidia/);
+  assert.match(markdown, /## Pages/);
+  assert.match(markdown, /Nested research/);
+  assert.match(markdown, /<!-- OFFIDIA-WORKSPACE-DATA:V1/);
+
+  const parsed = parseWorkspace(markdown, "বাংলা Ideas", "বাংলা-Ideas.offidia.md");
+  assert.deepEqual(parsed.document, document);
+  assert.deepEqual(parsed.plugins, plugins);
+  assert.equal(parsed.engineVersion, "1.4.1");
+});
+
+test("Markdown workspace parser refuses missing or corrupted hidden payload", () => {
+  const missing = "---\\noffidia-workspace: true\\n---\\n\\nNo payload.";
+  assert.throws(() => parseWorkspace(missing, "Broken", "Broken.offidia.md"), /not valid JSON|payload is missing|supported Offidia/);
+  const corrupt = [
+    "---",
+    "offidia-workspace: true",
+    "---",
+    "<!-- OFFIDIA-WORKSPACE-DATA:V1",
+    "%%%not-base64%%%",
+    "-->"
+  ].join("\\n");
+  assert.throws(() => parseWorkspace(corrupt, "Broken", "Broken.offidia.md"), /not valid Base64 UTF-8/);
+});
+
+test("new workspaces use Markdown files while legacy .offidia files stay supported", () => {
+  const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
+  assert.ok(main.includes('path = title + ".offidia.md"'));
+  assert.ok(main.includes('serializeMarkdownWorkspace(document, [], "1.4.1")'));
+  assert.ok(main.includes('this.registerExtensions(["offidia"], VIEW_TYPE_OFFIDIA)'));
+  assert.ok(main.includes('this.app.workspace.on("file-open"'));
+});
+
+test("iframe Ctrl+S is captured and delegated to Obsidian host", () => {
+  const bridge = readFileSync(new URL("../src/obsidian-host-bridge.js", import.meta.url), "utf8");
+  assert.ok(bridge.includes('window.addEventListener("keydown"'));
+  assert.ok(bridge.includes('event.stopImmediatePropagation()'));
+  assert.ok(bridge.includes('post("save-now")'));
+  const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
+  assert.ok(main.includes('case "save-now": void this.save(); break;'));
+  assert.ok(main.includes("await super.save(clear)"));
 });
