@@ -313,7 +313,7 @@ test("Offidia status bar reports Obsidian vault save state and Ctrl+S bypasses b
   const bridge = readFileSync(new URL("../src/obsidian-host-bridge.js", import.meta.url), "utf8");
   const build = readFileSync(new URL("../build.mjs", import.meta.url), "utf8");
   assert.ok(bridge.includes('status: () => ({state:hostSaveState,error:hostSaveError,connected:hostConnected,pluginVersion})'));
-  assert.ok(bridge.includes('else if (host.state === "error")'));
+  assert.ok(build.includes('else if (host.state === "error")'));
   assert.ok(bridge.includes('hostSaveState=dirty()?"saving":"saved"'));
   assert.ok(build.includes("Saved in Obsidian vault"));
   assert.ok(build.includes("window.offidiaObsidianHost.save(); else saveNow();"));
