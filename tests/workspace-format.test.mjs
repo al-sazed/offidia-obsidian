@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
+import { normalizeOffidiaPreferences, isPersistableOffidiaPreferenceKey } from "../src/preferences.ts";
 import { obsidianBlockIdForPage, parseWorkspace, serializeWorkspace, serializeMarkdownWorkspace, createBlankDocument } from "../src/workspace-format.ts";
 
 test("empty file creates a minimal blank Offidia document", () => {
@@ -202,4 +203,40 @@ test("Obsidian block IDs stay valid and collision-resistant for imported page ID
     assert.match(id, /^offidia-[A-Za-z0-9-]+$/);
   }
   assert.notEqual(underscoreId, hyphenId);
+});
+
+
+test("only non-secret Offidia interface preferences are persisted", () => {
+  const preferences = normalizeOffidiaPreferences({
+    "offidia:theme": '"dark"',
+    "offidia:lang": '"en"',
+    "offidia:expanded:doc-123": '["p-home","p-child"]',
+    "offidia:recent:doc-123": '["p-home"]',
+    "offidia:ai-providers": '{"openai":{"key":"sk-secret"}}',
+    "offidia:notion": '{"token":"secret"}',
+    "offidia:cloud-auth:gdrive": '{"refresh":"secret"}',
+    "offidia:plugin-secrets:example": '{"token":"secret"}',
+    "offidia:ai-mcp": '{"servers":[{"token":"secret"}]}',
+    "unrelated": "do not persist"
+  });
+
+  assert.deepEqual(preferences, {
+    "offidia:theme": '"dark"',
+    "offidia:lang": '"en"',
+    "offidia:expanded:doc-123": '["p-home","p-child"]',
+    "offidia:recent:doc-123": '["p-home"]'
+  });
+  assert.equal(isPersistableOffidiaPreferenceKey("offidia:ai-providers"), false);
+  assert.equal(isPersistableOffidiaPreferenceKey("offidia:notion"), false);
+  assert.equal(isPersistableOffidiaPreferenceKey("offidia:cloud-auth:gdrive"), false);
+  assert.equal(isPersistableOffidiaPreferenceKey("offidia:expanded:doc-123"), true);
+});
+
+test("preference persistence is size-bounded and rejects non-string data", () => {
+  const preferences = normalizeOffidiaPreferences({
+    "offidia:theme": '"dark"',
+    "offidia:lang": { secret: "not a string" },
+    "offidia:fonts": "x".repeat(40_000)
+  });
+  assert.deepEqual(preferences, { "offidia:theme": '"dark"' });
 });
