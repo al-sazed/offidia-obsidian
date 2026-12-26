@@ -17,7 +17,7 @@ export default class OffidiaPlugin extends Plugin {
       const view=this.app.workspace.getActiveViewOfType(OffidiaView); if(!view)return false; if(!checking)view.toggleMode(); return true;
     }});
     this.addCommand({ id:"save-workspace", name:"Save active workspace", checkCallback:(checking)=>{
-      const view=this.app.workspace.getActiveViewOfType(OffidiaView); if(!view)return false; if(!checking)view.requestSnapshot(); return true;
+      const view=this.app.workspace.getActiveViewOfType(OffidiaView); if(!view)return false; if(!checking)void view.save(); return true;
     }});
   }
   private async createWorkspace(): Promise<void> {
@@ -36,6 +36,8 @@ class OffidiaView extends TextFileView {
   private initialSavePending=false;
   private loading=false;
   private themeObserver: MutationObserver | null = null;
+  private readonly snapshotWaiters = new Set<() => void>();
+  private snapshottingForSave = false;
   private readonly onWindowMessage=(event:MessageEvent<HostMessage>):void=>{
     if(!this.frame||event.source!==this.frame.contentWindow)return;
     const message=event.data;
@@ -50,7 +52,7 @@ class OffidiaView extends TextFileView {
         if(this.initialSavePending){this.initialSavePending=false;this.postToFrame("snapshot");}
         break;
       case "changed": if(!this.loading)this.postToFrame("snapshot"); break;
-      case "state": this.acceptSnapshot(message.payload); break;
+      case "state": this.acceptSnapshot(message.payload); this.resolveSnapshotWaiters(); break;
       case "error": this.loading=false;this.showError(stringValue(message.payload?.message,"The Offidia engine reported an error."));break;
     }
   };
@@ -77,6 +79,37 @@ class OffidiaView extends TextFileView {
   }
   clear():void{this.data="";this.initialSavePending=true;this.createFrame();}
   requestSnapshot():void{this.postToFrame("snapshot");}
+
+  async save(clear?: boolean): Promise<void> {
+    this.snapshottingForSave = true;
+    try {
+      await this.captureSnapshot();
+    } finally {
+      this.snapshottingForSave = false;
+    }
+    await super.save(clear);
+  }
+
+  private captureSnapshot(timeoutMs = 900): Promise<void> {
+    if (!this.frame?.contentWindow) return Promise.resolve();
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        this.snapshotWaiters.delete(finish);
+        resolve();
+      };
+      const timer = window.setTimeout(finish, timeoutMs);
+      this.snapshotWaiters.add(finish);
+      this.postToFrame("snapshot");
+    });
+  }
+
+  private resolveSnapshotWaiters(): void {
+    for (const finish of [...this.snapshotWaiters]) finish();
+  }
   toggleMode():void{this.postToFrame("toggle-mode");}
   private createFrame():void{
     if(!this.root)return;this.frame?.remove();
@@ -111,7 +144,7 @@ class OffidiaView extends TextFileView {
       const plugins=normalizePluginPayload(payload.plugins);
       const engineVersion=stringValue(payload.engineVersion,this.engineVersion);
       const next=serializeWorkspace(document as WorkspacePayload["document"],plugins,engineVersion);
-      if(next!==this.data){this.data=next;this.requestSave();}
+      if(next!==this.data){this.data=next;if(!this.snapshottingForSave)this.requestSave();}
       this.clearError();
     }catch(error){this.showError(errorMessage(error));}
   }

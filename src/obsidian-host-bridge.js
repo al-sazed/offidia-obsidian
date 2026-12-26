@@ -9,7 +9,7 @@
     if(!payload||typeof payload!=="object"||!payload.document)throw new Error("The host did not provide a valid workspace document.");
     if(payload.document.format==="offidia/encrypted")throw new Error("Password-encrypted Offidia workspaces are not supported in this build.");
     hydrating=true;
-    try{PLG.list=plgListOf(Array.isArray(payload.plugins)?payload.plugins:[]);if(!window.offidia.loadDoc(payload.document))throw new Error("Offidia rejected the workspace document.");window.offidia.setMode("edit");}
+    try{S.doc.assets={};PLG.list=plgListOf(Array.isArray(payload.plugins)?payload.plugins:[]);if(!window.offidia.loadDoc(payload.document))throw new Error("Offidia rejected the workspace document.");window.offidia.setMode("edit");}
     finally{hydrating=false;}
     post("loaded",{engineVersion:APP_VERSION});
   };
