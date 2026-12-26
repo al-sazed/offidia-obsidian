@@ -407,7 +407,7 @@ class OffidiaView extends TextFileView {
       return;
     }
     const subpath = "#^" + obsidianBlockIdForPage(this.currentPageId);
-    const link = this.app.fileManager.generateMarkdownLink(this.file, this.file.path, subpath);
+    const link = this.app.fileManager.generateMarkdownLink(this.file, "", subpath);
     try {
       await navigator.clipboard.writeText(link);
       new Notice("Copied link to the current Offidia page.");
