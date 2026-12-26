@@ -210,7 +210,8 @@ function markdownPageIndex(document: OffidiaDocument): string {
 export function serializeMarkdownWorkspace(
   document: OffidiaDocument,
   plugins: OffidiaPluginBlock[],
-  engineVersion?: string
+  engineVersion?: string,
+  readable = ""
 ): string {
   assertUnlockedDocument(document);
   const payload = serializeWorkspace(document, plugins, engineVersion);
@@ -223,12 +224,13 @@ export function serializeMarkdownWorkspace(
     "  - offidia",
     "---",
     "",
-    "> This is an Offidia workspace. Open it with the Offidia plugin to edit its pages.",
+    "> This is an Offidia workspace. Edit it with the Offidia plugin: the text below is regenerated on every save.",
     "",
     "## Pages",
     "",
     markdownPageIndex(document),
     "",
+    ...(readable ? [readable, ""] : []),
     "<!-- OFFIDIA-WORKSPACE-DATA:V1",
     encoded,
     "-->",
@@ -242,7 +244,10 @@ function parseMarkdownWorkspace(source: string, title: string, stableId: string)
     throw new Error("This Markdown file is not marked as an Offidia workspace.");
   }
 
-  const match = /<!--\s*OFFIDIA-WORKSPACE-DATA:V1\s*([\s\S]*?)\s*-->/i.exec(source);
+  // The data block is always last. Note text above it may mention the marker.
+  const markers = [...source.matchAll(/<!--\s*OFFIDIA-WORKSPACE-DATA:V1/gi)];
+  const start = markers.length ? markers[markers.length - 1].index : source.length;
+  const match = /<!--\s*OFFIDIA-WORKSPACE-DATA:V1\s*([\s\S]*?)\s*-->/i.exec(source.slice(start));
   if (!match) {
     throw new Error("The Offidia workspace payload is missing. The original file has not been modified.");
   }
@@ -261,7 +266,7 @@ export function parseWorkspace(source: string, title: string, stableId: string):
   const withoutBom = source.charCodeAt(0) === 0xFEFF ? source.slice(1) : source;
   const trimmed = withoutBom.trim();
 
-  if (/<!--\s*OFFIDIA-WORKSPACE-DATA:V1\b/i.test(trimmed)) {
+  if (!trimmed.startsWith("{") && /<!--\s*OFFIDIA-WORKSPACE-DATA:V1\b/i.test(trimmed)) {
     return parseMarkdownWorkspace(trimmed, title, stableId);
   }
 

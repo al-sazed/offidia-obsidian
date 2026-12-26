@@ -112,7 +112,7 @@ export default class OffidiaPlugin extends Plugin {
       parsed.document.docId = "obsidian-" + crypto.randomUUID().replace(/-/g, "");
       parsed.document.modified = new Date().toISOString();
       const copiedData = markdown
-        ? serializeMarkdownWorkspace(parsed.document, parsed.plugins, parsed.engineVersion)
+        ? serializeMarkdownWorkspace(parsed.document, parsed.plugins, parsed.engineVersion, view.getPagesMarkdown())
         : serializeWorkspace(parsed.document, parsed.plugins, parsed.engineVersion);
       const target = await this.app.vault.create(targetPath, copiedData);
       await view.leaf.setViewState({ type: VIEW_TYPE_OFFIDIA, state: { file: target.path } });
@@ -134,7 +134,7 @@ export default class OffidiaPlugin extends Plugin {
         new Notice("Conversion stopped: " + targetPath + " already exists. The original file was not changed.");
         return;
       }
-      const content = serializeMarkdownWorkspace(parsed.document, parsed.plugins, parsed.engineVersion);
+      const content = serializeMarkdownWorkspace(parsed.document, parsed.plugins, parsed.engineVersion, view.getPagesMarkdown());
       const target = await this.app.vault.create(targetPath, content);
       const leaf = this.app.workspace.getLeaf(false);
       await leaf.setViewState({ type: VIEW_TYPE_OFFIDIA, state: { file: target.path } });
@@ -224,6 +224,7 @@ class OffidiaView extends TextFileView {
   private saveInFlight: Promise<boolean> | null = null;
   private saveQueued = false;
   private lastSnapshotRevision = -1;
+  private pagesMarkdown = "";
   private frameFilePath = "";
   private readonly persistedDataByPath = new Map<string, string>();
   private pendingViewData: { data: string; clear: boolean; filePath: string } | null = null;
@@ -345,6 +346,10 @@ class OffidiaView extends TextFileView {
   getViewData():string{return this.data;}
   setViewData(data:string,clear:boolean):void {
     const filePath=this.file?.path??"";
+    if(this.frame && filePath && this.frameFilePath===filePath && data===this.persistedDataByPath.get(filePath)) {
+      this.data=data;
+      return;
+    }
     if(this.frame && this.frameFilePath && filePath && this.frameFilePath!==filePath) {
       this.pendingViewData={data,clear,filePath};
       if(!this.switchingFile) {
@@ -374,6 +379,7 @@ class OffidiaView extends TextFileView {
   clear():void {
     this.installViewData("",true,this.file?.path??"");
   }
+  getPagesMarkdown():string{return this.pagesMarkdown;}
   requestSnapshot():void{this.postToFrame("snapshot");}
 
   async save(clear?: boolean): Promise<void> {
@@ -449,8 +455,14 @@ class OffidiaView extends TextFileView {
         const recovery=await this.createRecoveryCopy(targetFile,next);
         throw new Error("The vault file changed outside Offidia. Your editor snapshot was preserved in "+recovery+"; the external edit was not overwritten.");
       }
-      if(current!==next)await this.app.vault.modify(targetFile,next);
+      // Recorded before writing, because the modify event can arrive before modify() resolves.
       this.persistedDataByPath.set(targetPath,next);
+      try {
+        if(current!==next)await this.app.vault.modify(targetFile,next);
+      } catch(error) {
+        this.persistedDataByPath.set(targetPath,current);
+        throw error;
+      }
       this.lastSaveResult="saved";
       this.lastSaveError="";
       this.lastSavedPath=targetPath;
@@ -551,8 +563,9 @@ class OffidiaView extends TextFileView {
     this.lastSnapshotRevision=typeof payload.revision==="number" && Number.isFinite(payload.revision) ? payload.revision : -1;
     this.currentPageId=stringValue(payload.pageId,stringValue((document as WorkspacePayload["document"]).home,""));
     this.persistPreferences(payload.preferences);
+    this.pagesMarkdown=typeof payload.markdown==="string"?payload.markdown:"";
     return extension==="md"
-      ? serializeMarkdownWorkspace(document as WorkspacePayload["document"],plugins,engineVersion)
+      ? serializeMarkdownWorkspace(document as WorkspacePayload["document"],plugins,engineVersion,this.pagesMarkdown)
       : serializeWorkspace(document as WorkspacePayload["document"],plugins,engineVersion);
   }
 

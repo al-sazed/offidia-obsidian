@@ -398,3 +398,18 @@ test("safe UI preferences persist through Obsidian without copying credentials",
   assert.ok(!bridge.includes("offidia:cloud-auth"));
   assert.ok(!bridge.includes("offidia:plugin-secrets"));
 });
+
+
+
+test("the host bridge cannot fuse with the engine's final boot() call", () => {
+  const build = readFileSync(new URL("../build.mjs", import.meta.url), "utf8");
+  assert.ok(build.includes('() => "\n;" + bridge + close'));
+});
+
+test("readable note text is saved and cannot be mistaken for the data block", () => {
+  const document = createBlankDocument("Note", "Note.offidia.md");
+  const readable = "# Note\n\n\x60\x60\x60\n<!-- OFFIDIA-WORKSPACE-DATA:V1\n\x60\x60\x60";
+  const saved = serializeMarkdownWorkspace(document, [], "1.4.1", readable);
+  assert.ok(saved.includes(readable));
+  assert.equal(parseWorkspace(saved, "Note", "Note").document.docId, document.docId);
+});
