@@ -49,7 +49,7 @@ export default class OffidiaPlugin extends Plugin {
     try {
       await view.save();
       const parsed = parseWorkspace(view.getViewData(), sourceFile.basename, sourceFile.path);
-      const targetPath = sourceFile.path.replace(/\\.offidia$/i, ".offidia.md");
+      const targetPath = sourceFile.path.replace(/\.offidia$/i, ".offidia.md");
       if (this.app.vault.getAbstractFileByPath(targetPath)) {
         new Notice("Conversion stopped: " + targetPath + " already exists. The original file was not changed.");
         return;
