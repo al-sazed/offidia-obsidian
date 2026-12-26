@@ -132,7 +132,8 @@ test("iframe Ctrl+S is captured and delegated to Obsidian host", () => {
   assert.ok(bridge.includes('post("save-as")'));
   const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
   assert.ok(main.includes('case "save-now": void this.save(); break;'));
-  assert.ok(main.includes("await super.save(clear)"));
+  assert.ok(main.includes("await this.app.vault.modify(targetFile,next)"));
+  assert.ok(main.includes("this.app.vault.read(targetFile)"));
 });
 
 
@@ -188,7 +189,7 @@ test("snapshot capture waits for the current iframe to finish loading before req
   assert.ok(main.includes("this.editorReadiness.begin()"));
   assert.ok(main.includes("await this.editorReadiness.wait(generation, 8000)"));
   assert.ok(main.includes("generation !== this.frameGeneration"));
-  assert.ok(main.includes("this.resolveSnapshotWaiter(requestId,false)"));
+  assert.ok(main.includes("this.resolveSnapshotWaiter(requestId,null)"));
   assert.ok(main.includes("this.saveFreshSnapshot(undefined,false)"));
   assert.ok(main.includes("vault file was left unchanged"));
 });
@@ -252,7 +253,7 @@ test("save acknowledgements are correlated to the exact snapshot request", () =>
   assert.ok(main.includes('const requestId = "snapshot-" + (++this.snapshotSequence)'));
   assert.ok(main.includes('this.postToFrame("snapshot", { requestId })'));
   assert.ok(main.includes("this.snapshotWaiters.set(requestId, finish)"));
-  assert.ok(main.includes("this.snapshotWaiters.get(requestId)?.(success)"));
+  assert.ok(main.includes("this.snapshotWaiters.get(requestId)?.(payload)"));
   assert.ok(bridge.includes("sendSnapshot=(requestId)"));
   assert.ok(bridge.includes("{requestId}:{})"));
 });
@@ -269,6 +270,42 @@ test("Obsidian block IDs stay valid and collision-resistant for imported page ID
   assert.notEqual(underscoreId, hyphenId);
 });
 
+
+test("autosave writes directly to the captured Obsidian TFile and acknowledges only after the vault write", () => {
+  const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
+  const bridge = readFileSync(new URL("../src/obsidian-host-bridge.js", import.meta.url), "utf8");
+  assert.ok(main.includes("const targetFile=this.file"));
+  assert.ok(main.includes("await this.app.vault.modify(targetFile,next)"));
+  assert.ok(main.includes('this.postToFrame("save-complete",{revision:this.lastSnapshotRevision})'));
+  assert.ok(main.includes('this.postToFrame("save-failed",{message})'));
+  assert.ok(bridge.includes('case "save-complete"'));
+  assert.ok(bridge.includes("S.savedRev=Math.max(S.savedRev"));
+});
+
+test("switching files persists the old iframe snapshot before replacing its editor", () => {
+  const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
+  assert.ok(main.includes("this.pendingViewData={data,clear,filePath}"));
+  assert.ok(main.includes("this.persistCurrentFrameBeforeSwitch(oldPath,oldFrame,oldGeneration)"));
+  assert.ok(main.includes("await this.app.vault.modify(oldFile,content)"));
+  assert.ok(main.includes("this.installViewData(pending.data,pending.clear,pending.filePath)"));
+});
+
+test("external changes are not overwritten by autosave; a recovery workspace is created", () => {
+  const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
+  assert.ok(main.includes("if(current!==baseline && current!==next)"));
+  assert.ok(main.includes("createRecoveryCopy(targetFile,next)"));
+  assert.ok(main.includes("The vault file changed outside Offidia"));
+});
+
+test("Offidia status bar reports Obsidian vault save state and Ctrl+S bypasses browser download", () => {
+  const bridge = readFileSync(new URL("../src/obsidian-host-bridge.js", import.meta.url), "utf8");
+  const build = readFileSync(new URL("../build.mjs", import.meta.url), "utf8");
+  assert.ok(bridge.includes('status: () => ({state:hostSaveState,error:hostSaveError})'));
+  assert.ok(bridge.includes('hostSaveState=dirty()?"saving":"saved"'));
+  assert.ok(build.includes("Saved in Obsidian vault"));
+  assert.ok(build.includes("window.offidiaObsidianHost.save(); else saveNow();"));
+  assert.ok(build.includes("window.offidiaObsidianHost.save(); return"));
+});
 
 test("only non-secret Offidia interface preferences are persisted", () => {
   const preferences = normalizeOffidiaPreferences({

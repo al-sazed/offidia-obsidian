@@ -1,7 +1,7 @@
 (() => {
   "use strict";
   const CHANNEL="offidia-obsidian",PROTOCOL=1;
-  let hydrating=false,changeTimer=0;
+  let hydrating=false,changeTimer=0,hostSaveState="saved",hostSaveError="";
   const post=(type,payload={})=>window.parent.postMessage({channel:CHANNEL,protocol:PROTOCOL,type,payload},"*");
   const safePreferenceKeys = new Set([
     "offidia:theme","offidia:lang","offidia:region","offidia:week-start",
@@ -40,7 +40,7 @@
     } finally {restoringPreferences=false;}
   };
   const pluginBlocks=()=>PLG.list.map(plugin=>({text:typeof plugin.text==="string"?plugin.text:"",off:plugin.off===true})).filter(plugin=>plugin.text.length>0);
-  const sendSnapshot=(requestId)=>post("state",{document:window.offidia.doc(),plugins:pluginBlocks(),engineVersion:APP_VERSION,encrypted:encOn(),pageId:S.pageId,preferences:safePreferences(),...(typeof requestId==="string"&&requestId?{requestId}:{})});
+  const sendSnapshot=(requestId)=>post("state",{document:window.offidia.doc(),plugins:pluginBlocks(),engineVersion:APP_VERSION,encrypted:encOn(),pageId:S.pageId,revision:S.rev,preferences:safePreferences(),...(typeof requestId==="string"&&requestId?{requestId}:{})});
   const loadWorkspace=payload=>{
     if(!payload||typeof payload!=="object"||!payload.document)throw new Error("The host did not provide a valid workspace document.");
     if(payload.document.format==="offidia/encrypted")throw new Error("Password-encrypted Offidia workspaces are not supported in this build.");
@@ -53,7 +53,8 @@
   window.offidiaObsidianHost = Object.freeze({
     requestSave: () => post("changed"),
     save: () => post("save-now"),
-    saveAs: () => post("save-as")
+    saveAs: () => post("save-as"),
+    status: () => ({state:hostSaveState,error:hostSaveError})
   });
 
   // Catch Save inside the iframe before Offidia's standalone HTML save handler
@@ -82,6 +83,19 @@
       switch(message.type){
         case "load":loadWorkspace(message.payload);break;
         case "snapshot":sendSnapshot(typeof message.payload?.requestId==="string"?message.payload.requestId:undefined);break;
+        case "save-complete":{
+          const revision=typeof message.payload?.revision==="number"?message.payload.revision:-1;
+          if(Number.isFinite(revision)&&revision>=0)S.savedRev=Math.max(S.savedRev,Math.min(S.rev,revision));
+          hostSaveError="";
+          hostSaveState=dirty()?"saving":"saved";
+          renderStatus();
+          break;
+        }
+        case "save-failed":
+          hostSaveState="error";
+          hostSaveError=typeof message.payload?.message==="string"?message.payload.message:"Vault save failed";
+          renderStatus();
+          break;
         case "open-page":{
           const pageId=typeof message.payload?.pageId==="string"?message.payload.pageId:"";
           if(!pageId||!pageById(pageId)){post("error",{message:"The linked Offidia page no longer exists."});break;}
@@ -97,6 +111,7 @@
       }
     }catch(error){post("error",{message:error instanceof Error?error.message:String(error),requestId:typeof message.payload?.requestId==="string"?message.payload.requestId:undefined});}
   });
-  changeHooks.push(()=>{if(hydrating)return;window.clearTimeout(changeTimer);changeTimer=window.setTimeout(()=>post("changed"),250);});
+  changeHooks.push(()=>{if(hydrating)return;hostSaveState="saving";hostSaveError="";renderStatus();window.clearTimeout(changeTimer);changeTimer=window.setTimeout(()=>post("changed"),250);});
+  renderStatus();
   post("ready",{engineVersion:APP_VERSION,protocol:PROTOCOL});
 })();

@@ -66,6 +66,32 @@ if (!linkCode.includes(pageLinkAnchor)) fail("Could not locate Offidia internal 
 linkCode = linkCode.replace(pageLinkAnchor, "  const a =e.target.closest && e.target.closest('a[href]')\n  if (a && a.classList.contains('plink')) { e.preventDefault(); const href = a.getAttribute('href') || ''; const m = /^#p\\/(.+)$/.exec(href); const pageId = m ? decodeURIComponent(m[1]) : ''; if (pageId && (pageById(pageId) || isTrashed(pageId))) go(pageId); else followLink(href); return }\n  if (a && !a.classList.contains('plink') && a.closest('.txt')) {");
 fs.writeFileSync(linkPath, linkCode);
 
+const syncPath = path.join(work, "src", "js", "sync-file.js");
+let syncCode = fs.readFileSync(syncPath, "utf8");
+const statusAnchor = "  else if (!F.handle && window.offidiaMobile) {";
+if (!syncCode.includes(statusAnchor)) fail("Could not locate Offidia's storage-status branch.");
+syncCode = syncCode.replace(statusAnchor, `  else if (!F.handle && window.offidiaObsidianHost) {
+    const host = window.offidiaObsidianHost.status();
+    if (host.state === "error") { cls = "bad"; text = tt("Vault save failed · Ctrl+S to retry"); }
+    else if (host.state === "saving" || dirty()) { cls = "busy"; text = tt("Saving to Obsidian vault…"); }
+    else { cls = "ok"; text = tt("Saved in Obsidian vault"); }
+  }
+  else if (!F.handle && window.offidiaMobile) {`);
+const statusClickAnchor = "function onStatusClick() {\\n  if (!F.handle && syncingNow()) return";
+if (!syncCode.includes(statusClickAnchor)) fail("Could not locate Offidia's status click handler.");
+syncCode = syncCode.replace(statusClickAnchor, "function onStatusClick() {\\n  if (window.offidiaObsidianHost) { window.offidiaObsidianHost.save(); return }\\n  if (!F.handle && syncingNow()) return");
+const tooltipAnchor = "    : window.offidiaMobile ? tt('문서 설정')";
+if (!syncCode.includes(tooltipAnchor)) fail("Could not locate Offidia's status tooltip branch.");
+syncCode = syncCode.replace(tooltipAnchor, "    : window.offidiaObsidianHost ? tt('This workspace is stored in the Obsidian vault')\\n    : window.offidiaMobile ? tt('문서 설정')");
+fs.writeFileSync(syncPath, syncCode);
+
+const eventsPath = path.join(work, "src", "js", "events.js");
+let eventsCode = fs.readFileSync(eventsPath, "utf8");
+const saveShortcut = "if (mod && k === 's' && !e.shiftKey) { e.preventDefault(); saveNow(); return }";
+if (!eventsCode.includes(saveShortcut)) fail("Could not locate Offidia's Ctrl+S shortcut.");
+eventsCode = eventsCode.replace(saveShortcut, "if (mod && k === 's' && !e.shiftKey) { e.preventDefault(); if (window.offidiaObsidianHost) window.offidiaObsidianHost.save(); else saveNow(); return }");
+fs.writeFileSync(eventsPath, eventsCode);
+
 const result = spawnSync(process.execPath, ["tools/build.mjs", "--reset-doc", "--out", htmlPath], { cwd: work, stdio: "inherit" });
 if (result.status !== 0) fail("The upstream Offidia build failed.");
 
@@ -83,4 +109,15 @@ html = html.replace(marker, storageShim + filePickerShim + marker);
 fs.writeFileSync(htmlPath, html, "utf8");
 
 await build({ entryPoints:[path.join(root,"src","main.ts")], bundle:true, platform:"browser", format:"cjs", target:"es2020", outfile:path.join(root,"main.js"), external:["obsidian"], loader:{".html":"text"}, sourcemap:false, legalComments:"none" });
-console.log("[build] Offidia engine embedded and main.js generated.");
+const bundlePath = path.join(root, "main.js");
+const bundle = fs.readFileSync(bundlePath, "utf8");
+for (const marker of [
+  "window.offidiaObsidianHost.save();",
+  "Saved in Obsidian vault",
+  'case "save-complete"',
+  'hostSaveState="saving"',
+  "this.app.vault.modify(targetFile,next)"
+]) {
+  if (!bundle.includes(marker)) fail("Generated plugin bundle is missing a vault-persistence marker: " + marker);
+}
+console.log("[build] Offidia engine embedded; Obsidian vault persistence and status bridge verified.");
