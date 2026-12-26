@@ -166,6 +166,11 @@ function decodeBase64Utf8(value: string): string {
   return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 }
 
+export function obsidianBlockIdForPage(pageId: string): string {
+  const safeId = pageId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64) || "page";
+  return "offidia-" + safeId;
+}
+
 function markdownPageIndex(document: OffidiaDocument): string {
   const pages = document.pages.filter(isRecord);
   if (pages.length === 0) return "- No pages";
@@ -190,9 +195,8 @@ function markdownPageIndex(document: OffidiaDocument): string {
       depth++;
     }
     const safeTitle = title.replace(/[\r\n]+/g, " ").replace(/([\\*_{}\[\]()#+.!|>])/g, "\\$1");
-    const safeId = id.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
     const indent = new Array(depth + 1).join("  ");
-    return indent + "- " + safeTitle + (safeId ? " ^offidia-" + safeId : "");
+    return indent + "- " + safeTitle + " ^" + obsidianBlockIdForPage(id);
   }).join("\n");
 }
 
