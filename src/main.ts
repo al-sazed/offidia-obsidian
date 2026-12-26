@@ -211,11 +211,18 @@ class OffidiaView extends TextFileView {
   private initialSavePending=false;
   private loading=false;
   private themeObserver: MutationObserver | null = null;
-  private readonly snapshotWaiters = new Map<string, (success: boolean) => void>();
+  private readonly snapshotWaiters = new Map<string, (payload: Record<string, unknown> | null) => void>();
   private snapshotSequence = 0;
   private readonly editorReadiness = new EditorReadiness();
   private frameGeneration = 0;
   private saveInFlight: Promise<boolean> | null = null;
+  private saveQueued = false;
+  private lastSnapshotRevision = -1;
+  private frameFilePath = "";
+  private readonly persistedDataByPath = new Map<string, string>();
+  private pendingViewData: { data: string; clear: boolean; filePath: string } | null = null;
+  private switchingFile = false;
+  private switchPromise: Promise<void> | null = null;
   private currentPageId = "";
   private pendingPageBlockId = "";
   private ephemeralState: Record<string, unknown> = {};
@@ -237,11 +244,14 @@ class OffidiaView extends TextFileView {
         this.postToFrame("snapshot");
         break;
       case "preferences-changed": this.persistPreferences(message.payload?.preferences); break;
-      case "changed": if(!this.loading)this.postToFrame("snapshot"); break;
+      case "changed": if(!this.loading && !this.switchingFile) void this.save(); break;
       case "state": {
         const requestId = stringValue(message.payload?.requestId, "");
-        if (requestId) this.resolveSnapshotWaiter(requestId, this.acceptSnapshot(message.payload));
-        else this.acceptSnapshot(message.payload);
+        if (requestId) {
+          if (this.snapshotWaiters.has(requestId)) this.resolveSnapshotWaiter(requestId, message.payload ?? null);
+        } else {
+          this.acceptSnapshot(message.payload);
+        }
         break;
       }
       case "page-opened": this.currentPageId=stringValue(message.payload?.pageId,this.currentPageId); break;
@@ -253,7 +263,7 @@ class OffidiaView extends TextFileView {
         if (wasLoading) this.editorReadiness.markFailed(this.frameGeneration);
         this.showError(stringValue(message.payload?.message,"The Offidia engine reported an error."));
         const requestId=stringValue(message.payload?.requestId,"");
-        if(requestId)this.resolveSnapshotWaiter(requestId,false);
+        if(requestId)this.resolveSnapshotWaiter(requestId,null);
         break;
       }
     }
@@ -301,16 +311,44 @@ class OffidiaView extends TextFileView {
     this.createFrame();
   }
   async onClose():Promise<void>{
+    if(this.switchPromise)await this.switchPromise;
     if(this.frame)await this.saveFreshSnapshot(undefined,false);
     window.removeEventListener("message",this.onWindowMessage);
     this.themeObserver?.disconnect();this.themeObserver=null;
     this.frame?.remove();this.frame=null;this.root?.remove();this.root=null;
   }
   getViewData():string{return this.data;}
-  setViewData(data:string,clear:boolean):void{
-    this.data=data;this.initialSavePending=clear&&data.trim().length===0;this.createFrame();
+  setViewData(data:string,clear:boolean):void {
+    const filePath=this.file?.path??"";
+    if(this.frame && this.frameFilePath && filePath && this.frameFilePath!==filePath) {
+      this.pendingViewData={data,clear,filePath};
+      if(!this.switchingFile) {
+        this.switchingFile=true;
+        const oldPath=this.frameFilePath, oldFrame=this.frame, oldGeneration=this.frameGeneration;
+        this.switchPromise=this.persistCurrentFrameBeforeSwitch(oldPath,oldFrame,oldGeneration)
+          .catch(error=>new Notice("Could not preserve the previous Offidia workspace: "+errorMessage(error),10000))
+          .then(()=>{
+            this.switchingFile=false;
+            this.switchPromise=null;
+            const pending=this.pendingViewData;
+            this.pendingViewData=null;
+            if(pending)this.installViewData(pending.data,pending.clear,pending.filePath);
+          });
+      }
+      return;
+    }
+    this.installViewData(data,clear,filePath);
   }
-  clear():void{this.data="";this.initialSavePending=true;this.createFrame();}
+  private installViewData(data:string,clear:boolean,filePath:string):void {
+    this.data=data;
+    this.frameFilePath=filePath;
+    if(filePath)this.persistedDataByPath.set(filePath,data);
+    this.initialSavePending=clear&&data.trim().length===0;
+    this.createFrame();
+  }
+  clear():void {
+    this.installViewData("",true,this.file?.path??"");
+  }
   requestSnapshot():void{this.postToFrame("snapshot");}
 
   async save(clear?: boolean): Promise<void> {
@@ -321,68 +359,156 @@ class OffidiaView extends TextFileView {
     return this.saveFreshSnapshot();
   }
 
-  private saveFreshSnapshot(clear?: boolean, reportFailure = true): Promise<boolean> {
-    if (this.saveInFlight) return this.saveInFlight;
-    const operation = this.performFreshSnapshotSave(clear, reportFailure);
-    this.saveInFlight = operation;
-    void operation.then(
-      () => { if (this.saveInFlight === operation) this.saveInFlight = null; },
-      () => { if (this.saveInFlight === operation) this.saveInFlight = null; }
-    );
+  private saveFreshSnapshot(_clear?: boolean, reportFailure = true): Promise<boolean> {
+    if(this.saveInFlight) {
+      this.saveQueued=true;
+      return this.saveInFlight;
+    }
+    const operation=this.performFreshSnapshotSave(reportFailure);
+    this.saveInFlight=operation;
+    void operation.finally(()=>{
+      if(this.saveInFlight===operation) {
+        this.saveInFlight=null;
+        if(this.saveQueued) {
+          this.saveQueued=false;
+          void this.saveFreshSnapshot(undefined,reportFailure);
+        }
+      }
+    });
     return operation;
   }
 
-  private async performFreshSnapshotSave(clear: boolean | undefined, reportFailure: boolean): Promise<boolean> {
-    this.snapshottingForSave = true;
-    let captured = false;
+  private async performFreshSnapshotSave(reportFailure:boolean):Promise<boolean> {
+    const targetFile=this.file;
+    const targetPath=targetFile?.path??"";
+    const frame=this.frame;
+    const generation=this.frameGeneration;
+    if(!targetFile || !frame || !targetPath || this.switchingFile || targetPath!==this.frameFilePath)return false;
+    this.snapshottingForSave=true;
     try {
-      captured = await this.captureSnapshot();
-    } finally {
-      this.snapshottingForSave = false;
-    }
-    if (!captured) {
-      // Keep the last confirmed vault contents untouched without covering the editor.
-      if (reportFailure) {
-        new Notice("Offidia could not confirm the latest editor snapshot. The vault file was left unchanged to avoid overwriting it with stale content.", 10000);
+      const payload=await this.captureSnapshotPayload(frame,generation,2500);
+      if(!payload || frame!==this.frame || generation!==this.frameGeneration || targetPath!==this.frameFilePath) {
+        throw new Error("The current editor did not return a fresh snapshot.");
       }
+      const next=this.serializeSnapshotPayload(payload,targetFile.extension);
+      const baseline=this.persistedDataByPath.get(targetPath) ?? await this.app.vault.read(targetFile);
+      const current=await this.app.vault.read(targetFile);
+      if(current!==baseline && current!==next) {
+        const recovery=await this.createRecoveryCopy(targetFile,next);
+        throw new Error("The vault file changed outside Offidia. Your editor snapshot was preserved in "+recovery+"; the external edit was not overwritten.");
+      }
+      if(current!==next)await this.app.vault.modify(targetFile,next);
+      this.persistedDataByPath.set(targetPath,next);
+      if(this.file?.path===targetPath && this.frame===frame) {
+        this.data=next;
+        this.clearError();
+      }
+      this.postToFrame("save-complete",{revision:this.lastSnapshotRevision});
+      return true;
+    } catch(error) {
+      const message=errorMessage(error);
+      this.postToFrame("save-failed",{message});
+      if(reportFailure)new Notice("Offidia could not save to the Obsidian vault: "+message,10000);
       return false;
+    } finally {
+      this.snapshottingForSave=false;
     }
-    await super.save(clear);
-    return true;
   }
 
-  private async captureSnapshot(timeoutMs = 2500): Promise<boolean> {
-    const frame = this.frame;
-    const generation = this.frameGeneration;
-    if (!frame?.contentWindow) return false;
+  private async persistCurrentFrameBeforeSwitch(path:string,frame:HTMLIFrameElement,generation:number):Promise<void> {
+    const oldFile=this.app.vault.getAbstractFileByPath(path);
+    if(!(oldFile instanceof TFile))return;
+    if(this.saveInFlight)await this.saveInFlight.catch(()=>false);
+    if(frame!==this.frame || generation!==this.frameGeneration)return;
+    let content=this.data;
+    let revision=-1;
+    try {
+      const payload=await this.captureSnapshotPayload(frame,generation,2500);
+      if(payload) {
+        content=this.serializeSnapshotPayload(payload,oldFile.extension);
+        revision=this.lastSnapshotRevision;
+      }
+    } catch(error) {
+      new Notice("The final Offidia snapshot failed; preserving the last confirmed editor data instead: "+errorMessage(error),10000);
+    }
+    if(!content)return;
+    const baseline=this.persistedDataByPath.get(path) ?? content;
+    const current=await this.app.vault.read(oldFile);
+    if(current!==content) {
+      if(current!==baseline) {
+        const recovery=await this.createRecoveryCopy(oldFile,content);
+        new Notice("The previous workspace changed outside Offidia. Its editor snapshot was preserved as "+recovery+"; the external file was not overwritten.",10000);
+        this.persistedDataByPath.set(recovery,content);
+        return;
+      }
+      await this.app.vault.modify(oldFile,content);
+    }
+    this.persistedDataByPath.set(path,content);
+    this.data=content;
+    this.postToFrame("save-complete",{revision});
+  }
 
-    // TextFileView can reuse a view instance for another file. Wait until this
-    // exact iframe has hydrated the document before asking it for a snapshot.
-    const ready = await this.editorReadiness.wait(generation, 8000);
-    if (!ready
-      || generation !== this.frameGeneration
-      || frame !== this.frame
-      || !frame.contentWindow
-      || this.loading) return false;
+  private async createRecoveryCopy(source:TFile,content:string):Promise<string> {
+    const suffix=source.extension==="md"?".offidia.md":".offidia";
+    const base=source.path.replace(/\.offidia\.md$/i,"").replace(/\.offidia$/i,"");
+    let path=base+" (Offidia recovery)"+suffix, index=2;
+    while(this.app.vault.getAbstractFileByPath(path))path=base+" (Offidia recovery "+index+++")"+suffix;
+    const recovery=await this.app.vault.create(path,content);
+    return recovery.path;
+  }
 
-    const requestId = "snapshot-" + (++this.snapshotSequence);
-    return new Promise((resolve) => {
-      let settled = false;
-      const finish = (success: boolean) => {
-        if (settled) return;
-        settled = true;
+  private async captureSnapshotPayload(frame:HTMLIFrameElement,generation:number,timeoutMs=2500):Promise<Record<string,unknown>|null> {
+    if(!frame.contentWindow || frame!==this.frame)return null;
+    const ready=await this.editorReadiness.wait(generation,8000);
+    if(!ready || generation!==this.frameGeneration || frame!==this.frame || !frame.contentWindow)return null;
+    const requestId="snapshot-"+(++this.snapshotSequence);
+    return new Promise(resolve=>{
+      let settled=false;
+      const finish=(payload:Record<string,unknown>|null)=>{
+        if(settled)return;
+        settled=true;
         window.clearTimeout(timer);
         this.snapshotWaiters.delete(requestId);
-        resolve(success);
+        resolve(payload);
       };
-      const timer = window.setTimeout(() => finish(false), timeoutMs);
-      this.snapshotWaiters.set(requestId, finish);
-      this.postToFrame("snapshot", { requestId });
+      const timer=window.setTimeout(()=>finish(null),timeoutMs);
+      this.snapshotWaiters.set(requestId,finish);
+      frame.contentWindow?.postMessage({channel:CHANNEL,protocol:PROTOCOL,type:"snapshot",payload:{requestId}},"*");
     });
   }
 
-  private resolveSnapshotWaiter(requestId: string, success: boolean): void {
-    this.snapshotWaiters.get(requestId)?.(success);
+  private serializeSnapshotPayload(payload:Record<string,unknown>,extension:string):string {
+    if(payload.encrypted===true)throw new Error("Encrypted Offidia workspaces cannot be saved by this build.");
+    const document=payload.document;
+    if(!document || typeof document!=="object" || !Array.isArray((document as WorkspacePayload["document"]).pages)) {
+      throw new Error("The Offidia engine returned an invalid document snapshot.");
+    }
+    const plugins=normalizePluginPayload(payload.plugins);
+    const engineVersion=stringValue(payload.engineVersion,this.engineVersion);
+    this.lastSnapshotRevision=typeof payload.revision==="number" && Number.isFinite(payload.revision) ? payload.revision : -1;
+    this.currentPageId=stringValue(payload.pageId,stringValue((document as WorkspacePayload["document"]).home,""));
+    this.persistPreferences(payload.preferences);
+    return extension==="md"
+      ? serializeMarkdownWorkspace(document as WorkspacePayload["document"],plugins,engineVersion)
+      : serializeWorkspace(document as WorkspacePayload["document"],plugins,engineVersion);
+  }
+
+  private async captureSnapshot(timeoutMs=2500):Promise<boolean> {
+    const frame=this.frame, generation=this.frameGeneration;
+    if(!frame)return false;
+    const payload=await this.captureSnapshotPayload(frame,generation,timeoutMs);
+    if(!payload || frame!==this.frame || generation!==this.frameGeneration)return false;
+    try {
+      this.data=this.serializeSnapshotPayload(payload,this.file?.extension??"md");
+      return true;
+    } catch(error) {
+      this.showError(errorMessage(error));
+      return false;
+    }
+  }
+
+  private resolveSnapshotWaiter(requestId:string,payload:Record<string,unknown>|null):void {
+    this.snapshotWaiters.get(requestId)?.(payload);
   }
   toggleMode():void{this.postToFrame("toggle-mode");}
   createSubpage():void{this.postToFrame("create-subpage");}
@@ -391,7 +517,7 @@ class OffidiaView extends TextFileView {
     if(!this.root)return;
     this.frameGeneration=this.editorReadiness.begin();
     this.loading=true;
-    for(const finish of [...this.snapshotWaiters.values()])finish(false);
+    for(const finish of [...this.snapshotWaiters.values()])finish(null);
     this.frame?.remove();this.frame=null;
     const frame=document.createElement("iframe");
     frame.className="offidia-view-frame";frame.title="";
@@ -419,25 +545,16 @@ class OffidiaView extends TextFileView {
       this.loading=true;this.postToFrame("load",{document:workspace.document,plugins:workspace.plugins,preferences:this.getPreferences()});
     }catch(error){this.loading=false;this.editorReadiness.markFailed(this.frameGeneration);this.showError(errorMessage(error));}
   }
-  private acceptSnapshot(payload:Record<string,unknown>|undefined):boolean{
-    if(!payload||this.loading)return false;
-    if(payload.encrypted===true){
-      this.showError("Offidia encryption is not yet integrated with Obsidian storage. Saving is paused to prevent plaintext from replacing an encrypted workspace.");return false;
-    }
-    try{
-      const document=payload.document;
-      if(!document||typeof document!=="object"||!Array.isArray((document as WorkspacePayload["document"]).pages))throw new Error("The Offidia engine returned an invalid document snapshot.");
-      const plugins=normalizePluginPayload(payload.plugins);
-      const engineVersion=stringValue(payload.engineVersion,this.engineVersion);
-      this.currentPageId=stringValue(payload.pageId,stringValue((document as WorkspacePayload["document"]).home,""));
-      this.persistPreferences(payload.preferences);
-      const next = this.file?.extension === "md"
-        ? serializeMarkdownWorkspace(document as WorkspacePayload["document"], plugins, engineVersion)
-        : serializeWorkspace(document as WorkspacePayload["document"], plugins, engineVersion);
-      if(next!==this.data){this.data=next;if(!this.snapshottingForSave)this.requestSave();}
+  private acceptSnapshot(payload:Record<string,unknown>|undefined):boolean {
+    if(!payload || this.loading || this.switchingFile)return false;
+    try {
+      this.data=this.serializeSnapshotPayload(payload,this.file?.extension??"md");
       this.clearError();
       return true;
-    }catch(error){this.showError(errorMessage(error));return false;}
+    } catch(error) {
+      this.showError(errorMessage(error));
+      return false;
+    }
   }
   private openPendingPage(): void {
     if (!this.pendingPageBlockId || this.loading || !this.frame?.contentWindow) return;
