@@ -164,7 +164,7 @@ test("Markdown page index exposes stable Obsidian block anchors", () => {
 test("Obsidian page links preserve subpaths and navigate inside the Offidia workspace", () => {
   const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
   const bridge = readFileSync(new URL("../src/obsidian-host-bridge.js", import.meta.url), "utf8");
-  assert.ok(main.includes('this.app.fileManager.generateMarkdownLink(this.file, this.file.path, subpath)'));
+  assert.ok(main.includes('this.app.fileManager.generateMarkdownLink(this.file, "", subpath)'));
   assert.ok(main.includes("const ephemeralState = leaf.view.getEphemeralState()"));
   assert.ok(main.includes("}, ephemeralState)"));
   assert.ok(main.includes('this.postToFrame("open-page",{pageId:page.id})'));
