@@ -147,8 +147,110 @@ export function createBlankDocument(title: string, stableId: string): OffidiaDoc
   };
 }
 
+
+function encodeBase64Utf8(value: string): string {
+  const bytes = new TextEncoder().encode(value);
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
+
+function decodeBase64Utf8(value: string): string {
+  const binary = atob(value.replace(/\s+/g, ""));
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index++) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+}
+
+function markdownPageIndex(document: OffidiaDocument): string {
+  const pages = document.pages.filter(isRecord);
+  if (pages.length === 0) return "- No pages";
+
+  const byId = new Map<string, Record<string, unknown>>();
+  for (const page of pages) {
+    if (typeof page.id === "string") byId.set(page.id, page);
+  }
+
+  return pages.map((page) => {
+    const id = typeof page.id === "string" ? page.id : "";
+    const title = typeof page.title === "string" && page.title.trim()
+      ? page.title.trim()
+      : "Untitled page";
+    let depth = 0;
+    let parent = typeof page.parent === "string" ? page.parent : "";
+    const seen = new Set<string>(id ? [id] : []);
+    while (parent && byId.has(parent) && !seen.has(parent) && depth < 8) {
+      seen.add(parent);
+      const parentPage = byId.get(parent);
+      parent = typeof parentPage?.parent === "string" ? parentPage.parent : "";
+      depth++;
+    }
+    const safeTitle = title.replace(/[\r\n]+/g, " ").replace(/([\\*_{}\[\]()#+.!|>])/g, "\\$1");
+    const safeId = id.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
+    const indent = new Array(depth + 1).join("  ");
+    return indent + "- " + safeTitle + (safeId ? " ^offidia-" + safeId : "");
+  }).join("\n");
+}
+
+export function serializeMarkdownWorkspace(
+  document: OffidiaDocument,
+  plugins: OffidiaPluginBlock[],
+  engineVersion?: string
+): string {
+  assertUnlockedDocument(document);
+  const payload = serializeWorkspace(document, plugins, engineVersion);
+  const encoded = encodeBase64Utf8(payload);
+  return [
+    "---",
+    "offidia-workspace: true",
+    "offidia-format: 1",
+    "tags:",
+    "  - offidia",
+    "---",
+    "",
+    "> This is an Offidia workspace. Open it with the Offidia plugin to edit its pages.",
+    "",
+    "## Pages",
+    "",
+    markdownPageIndex(document),
+    "",
+    "<!-- OFFIDIA-WORKSPACE-DATA:V1",
+    encoded,
+    "-->",
+    ""
+  ].join("\n");
+}
+
+function parseMarkdownWorkspace(source: string, title: string, stableId: string): ParsedWorkspace {
+  const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(source);
+  if (!frontmatter || !/^offidia-workspace:\s*(?:true|1|yes)\s*$/im.test(frontmatter[1])) {
+    throw new Error("This Markdown file is not marked as an Offidia workspace.");
+  }
+
+  const match = /<!--\s*OFFIDIA-WORKSPACE-DATA:V1\s*([\s\S]*?)\s*-->/i.exec(source);
+  if (!match) {
+    throw new Error("The Offidia workspace payload is missing. The original file has not been modified.");
+  }
+
+  let decoded: string;
+  try {
+    decoded = decodeBase64Utf8(match[1]);
+  } catch {
+    throw new Error("The Offidia Markdown payload is not valid Base64 UTF-8. The original file has not been modified.");
+  }
+  return parseWorkspace(decoded, title, stableId);
+}
+
 export function parseWorkspace(source: string, title: string, stableId: string): ParsedWorkspace {
   const trimmed = source.trim();
+
+  if (/<!--\s*OFFIDIA-WORKSPACE-DATA:V1\b/i.test(trimmed)) {
+    return parseMarkdownWorkspace(trimmed, title, stableId);
+  }
 
   if (!trimmed) {
     return {
