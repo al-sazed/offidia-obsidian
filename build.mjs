@@ -112,11 +112,13 @@ await build({ entryPoints:[path.join(root,"src","main.ts")], bundle:true, platfo
 const bundlePath = path.join(root, "main.js");
 const bundle = fs.readFileSync(bundlePath, "utf8");
 for (const marker of [
-  "this.app.vault.modify(targetFile,next)",
   "persistCurrentFrameBeforeSwitch",
   "captureSnapshotPayload"
 ]) {
   if (!bundle.includes(marker)) fail("Generated plugin bundle is missing a vault-writer marker: " + marker);
+}
+if (!/vault\\.modify\\(targetFile,\\s*next\\)/.test(bundle)) {
+  fail("Generated plugin bundle is missing the direct Obsidian vault write.");
 }
 const engine = fs.readFileSync(htmlPath, "utf8");
 for (const marker of [
