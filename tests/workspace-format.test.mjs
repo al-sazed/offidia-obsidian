@@ -191,3 +191,15 @@ test("save acknowledgements are correlated to the exact snapshot request", () =>
   assert.ok(bridge.includes("sendSnapshot=(requestId)"));
   assert.ok(bridge.includes("{requestId}:{})"));
 });
+
+
+test("Obsidian block IDs stay valid and collision-resistant for imported page IDs", () => {
+  const underscoreId = obsidianBlockIdForPage("p_child");
+  const hyphenId = obsidianBlockIdForPage("p-child");
+  const unicodeId = obsidianBlockIdForPage("পৃষ্ঠা-১");
+  const longId = obsidianBlockIdForPage("p".repeat(90));
+  for (const id of [underscoreId, hyphenId, unicodeId, longId]) {
+    assert.match(id, /^offidia-[A-Za-z0-9-]+$/);
+  }
+  assert.notEqual(underscoreId, hyphenId);
+});
