@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parseWorkspace, serializeWorkspace, createBlankDocument } from "../src/workspace-format.ts";
@@ -38,4 +39,24 @@ test("encrypted workspaces are rejected instead of rewritten as plaintext", () =
 });
 test("malformed workspace JSON is rejected", () => {
   assert.throws(()=>parseWorkspace("{bad","Broken","broken"),/not valid JSON/);
+});
+
+test("embedded build patch routes Offidia page-block links through the internal router", () => {
+  const build = readFileSync(new URL("../build.mjs", import.meta.url), "utf8");
+  assert.ok(build.includes("a.classList.contains('plink')"));
+  assert.ok(build.includes("followLink(a.getAttribute"));
+});
+
+test("Obsidian exposes separate workspace, subpage and root-page commands", () => {
+  const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
+  assert.ok(main.includes('id:"create-workspace"'));
+  assert.ok(main.includes('id:"create-subpage"'));
+  assert.ok(main.includes('id:"create-root-page"'));
+});
+
+test("standalone save and Save As paths are intercepted by the Obsidian host", () => {
+  const build = readFileSync(new URL("../build.mjs", import.meta.url), "utf8");
+  assert.ok(build.includes("async function saveNow()"));
+  assert.ok(build.includes("async function saveAsNewFile()"));
+  assert.ok((build.match(/offidiaObsidianHost\.requestSave\(\)/g) || []).length >= 2);
 });

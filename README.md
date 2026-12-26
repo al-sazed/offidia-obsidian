@@ -35,6 +35,16 @@ The build uses the pinned Offidia source snapshot in `vendor/offidia`. It applie
 4. Enable **Offidia** in Community plugins.
 5. Use the **+** action in an open Offidia tab, the ribbon button, or Command Palette → **Offidia: Create new workspace**. Each new workspace is a separate `.offidia` file in the vault; open existing workspaces from Obsidian's File Explorer.
 
+## Workspace and page model
+
+One `.offidia` file is one complete workspace. Nested pages, databases, rows, templates, assets, and relationships stay inside that workspace document. The Obsidian File Explorer shows one file per workspace; Offidia's own sidebar shows that workspace's page tree.
+
+Obsidian's generic **New note** command continues to create a Markdown note. It does not silently attach notes to whichever Offidia workspace happens to be active. Use **Offidia: Create new workspace** for another workspace file, **Offidia: Create subpage in active Offidia workspace** for a child page, or **Offidia: Create top-level page in active Offidia workspace** for an unparented page.
+
+We are deliberately not mirroring every subpage to an editable Markdown file by default: that would create two sources of truth for page IDs, hierarchy, database relations, templates, and embedded assets. Native Obsidian backlinks/graph indexing and optional read-only or exported page mirrors are future integration work, not part of this first storage model.
+
+See [the workspace/page model decision](docs/workspace-page-model.md).
+
 ## Compatibility and data safety
 
 This first integration targets Obsidian desktop only. It does not expose Offidia's standalone HTML shell as a separate document inside the vault: internal Offidia pages and database rows remain inside one `.offidia` file and do not become separate Markdown files or Obsidian graph nodes.
