@@ -1,6 +1,6 @@
-import { Notice, Plugin, TextFileView, WorkspaceLeaf } from "obsidian";
+import { Notice, Plugin, TextFileView, WorkspaceLeaf, TFile } from "obsidian";
 import OFFIDIA_ENGINE from "../.build/offidia.html";
-import { parseWorkspace, serializeWorkspace, type OffidiaPluginBlock, type WorkspacePayload } from "./workspace-format";
+import { createBlankDocument, parseWorkspace, serializeMarkdownWorkspace, serializeWorkspace, type OffidiaPluginBlock, type WorkspacePayload } from "./workspace-format";
 
 const VIEW_TYPE_OFFIDIA = "offidia-workspace";
 const CHANNEL = "offidia-obsidian";
@@ -11,6 +11,15 @@ export default class OffidiaPlugin extends Plugin {
   async onload(): Promise<void> {
     this.registerView(VIEW_TYPE_OFFIDIA, (leaf: WorkspaceLeaf) => new OffidiaView(leaf, () => this.createWorkspace()));
     this.registerExtensions(["offidia"], VIEW_TYPE_OFFIDIA);
+    this.registerEvent(this.app.workspace.on("file-open", (file) => {
+      if (file) void this.routeMarkdownWorkspace(file);
+    }));
+    this.app.workspace.onLayoutReady(() => {
+      for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+        const file = leaf.view instanceof TextFileView ? leaf.view.file : null;
+        if (file) void this.routeMarkdownWorkspace(file);
+      }
+    });
     this.addRibbonIcon("file-plus-2", "Create Offidia workspace", () => { void this.createWorkspace(); });
     this.addCommand({ id:"create-workspace", name:"Create new workspace", callback:()=>this.createWorkspace() });
     this.addCommand({ id:"create-subpage", name:"Create subpage in active Offidia workspace", checkCallback:(checking)=>{
@@ -26,11 +35,55 @@ export default class OffidiaPlugin extends Plugin {
       const view=this.app.workspace.getActiveViewOfType(OffidiaView); if(!view)return false; if(!checking)void view.save(); return true;
     }});
   }
+  private readonly routingMarkdown = new Set<string>();
+
   private async createWorkspace(): Promise<void> {
-    let path="Untitled.offidia", suffix=2;
-    while(this.app.vault.getAbstractFileByPath(path)){path="Untitled "+suffix+".offidia";suffix++;}
-    try { const file=await this.app.vault.create(path,""); await this.app.workspace.getLeaf(true).openFile(file); }
-    catch(error){new Notice("Could not create an Offidia workspace: "+errorMessage(error));}
+    let title = "Untitled", path = title + ".offidia.md", suffix = 2;
+    while (this.app.vault.getAbstractFileByPath(path)) {
+      title = "Untitled " + suffix++;
+      path = title + ".offidia.md";
+    }
+    try {
+      const document = createBlankDocument(title, path);
+      const content = serializeMarkdownWorkspace(document, [], "1.4.1");
+      const file = await this.app.vault.create(path, content);
+      const leaf = this.app.workspace.getLeaf(true);
+      await leaf.setViewState({ type: VIEW_TYPE_OFFIDIA, state: { file: file.path } });
+    } catch (error) {
+      new Notice("Could not create an Offidia workspace: " + errorMessage(error));
+    }
+  }
+
+  private async routeMarkdownWorkspace(file: TFile): Promise<void> {
+    if (file.extension !== "md") return;
+    const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
+    let marked = frontmatter?.["offidia-workspace"] === true
+      || frontmatter?.["offidia-workspace"] === "true";
+    if (!marked) {
+      try {
+        const source = await this.app.vault.cachedRead(file);
+        const header = /^---\\r?\\n([\\s\\S]*?)\\r?\\n---(?:\\r?\\n|$)/.exec(source);
+        marked = !!header && /^offidia-workspace:\\s*(?:true|1|yes)\\s*$/im.test(header[1]);
+      } catch {
+        return;
+      }
+    }
+    if (!marked) return;
+
+    const leaves = this.app.workspace.getLeavesOfType("markdown")
+      .filter((leaf) => leaf.view instanceof TextFileView && leaf.view.file?.path === file.path);
+    for (const leaf of leaves) {
+      const key = file.path + "\\u0000" + leaf.id;
+      if (this.routingMarkdown.has(key)) continue;
+      this.routingMarkdown.add(key);
+      try {
+        await leaf.setViewState({ type: VIEW_TYPE_OFFIDIA, state: { file: file.path } });
+      } catch (error) {
+        new Notice("Could not open Offidia Markdown workspace: " + errorMessage(error));
+      } finally {
+        this.routingMarkdown.delete(key);
+      }
+    }
   }
 }
 
@@ -59,13 +112,13 @@ class OffidiaView extends TextFileView {
         break;
       case "changed": if(!this.loading)this.postToFrame("snapshot"); break;
       case "state": this.acceptSnapshot(message.payload); this.resolveSnapshotWaiters(); break;
-      case "error": this.loading=false;this.showError(stringValue(message.payload?.message,"The Offidia engine reported an error."));break;
+      case "save-now": void this.save(); break;\n      case "error": this.loading=false;this.showError(stringValue(message.payload?.message,"The Offidia engine reported an error."));break;
     }
   };
   private readonly createWorkspaceAction: () => void;
   constructor(leaf:WorkspaceLeaf,createWorkspaceAction:()=>void){super(leaf);this.createWorkspaceAction=createWorkspaceAction;}
   getViewType():string{return VIEW_TYPE_OFFIDIA;}
-  getDisplayText():string{return this.file?this.file.basename:"Offidia";}
+  getDisplayText():string{return this.file?this.file.basename.replace(/\\.offidia$/i,""):"Offidia";}
   getIcon():string{return "layout-dashboard";}
   async onOpen():Promise<void>{
     this.contentEl.empty();this.contentEl.addClass("offidia-view-container");
@@ -137,7 +190,7 @@ class OffidiaView extends TextFileView {
   private syncTheme():void{const theme=this.getObsidianTheme();if(this.frame)this.frame.style.colorScheme=theme;this.postToFrame("set-theme",{theme});}
   private loadIntoFrame():void{
     try{
-      const title=this.file?.basename??"Untitled", stableId=this.file?.path??title;
+      const title=(this.file?.basename??"Untitled").replace(/\\.offidia$/i,""), stableId=this.file?.path??title;
       const workspace=parseWorkspace(this.data,title,stableId);
       this.engineVersion=workspace.engineVersion??this.engineVersion;
       this.loading=true;this.postToFrame("load",{document:workspace.document,plugins:workspace.plugins});
@@ -153,7 +206,7 @@ class OffidiaView extends TextFileView {
       if(!document||typeof document!=="object")throw new Error("The Offidia engine returned an invalid document snapshot.");
       const plugins=normalizePluginPayload(payload.plugins);
       const engineVersion=stringValue(payload.engineVersion,this.engineVersion);
-      const next=serializeWorkspace(document as WorkspacePayload["document"],plugins,engineVersion);
+      const next=this.file?.extension==="md"\n        ? serializeMarkdownWorkspace(document as WorkspacePayload["document"],plugins,engineVersion)\n        : serializeWorkspace(document as WorkspacePayload["document"],plugins,engineVersion);
       if(next!==this.data){this.data=next;if(!this.snapshottingForSave)this.requestSave();}
       this.clearError();
     }catch(error){this.showError(errorMessage(error));}
