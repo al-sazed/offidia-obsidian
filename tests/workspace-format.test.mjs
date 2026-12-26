@@ -62,7 +62,7 @@ test("standalone save and Save As paths are intercepted by the Obsidian host", (
   const build = readFileSync(new URL("../build.mjs", import.meta.url), "utf8");
   assert.ok(build.includes("async function saveNow()"));
   assert.ok(build.includes("async function saveAsNewFile()"));
-  assert.ok((build.match(/offidiaObsidianHost\.requestSave\(\)/g) || []).length >= 2);
+  assert.ok((build.match(/offidiaObsidianHost\.save\(\)/g) || []).length >= 2);
 });
 
 
