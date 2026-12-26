@@ -220,6 +220,7 @@ class OffidiaView extends TextFileView {
         else this.acceptSnapshot(message.payload);
         break;
       }
+      case "page-opened": this.currentPageId=stringValue(message.payload?.pageId,this.currentPageId); break;
       case "save-now": void this.save(); break;
       case "save-as": this.duplicateWorkspaceAction(this); break;
       case "error": { this.loading=false;this.showError(stringValue(message.payload?.message,"The Offidia engine reported an error."));const requestId=stringValue(message.payload?.requestId,"");if(requestId)this.resolveSnapshotWaiter(requestId,false);break; }
