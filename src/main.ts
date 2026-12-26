@@ -73,7 +73,7 @@ export default class OffidiaPlugin extends Plugin {
     const leaves = this.app.workspace.getLeavesOfType("markdown")
       .filter((leaf) => leaf.view instanceof TextFileView && leaf.view.file?.path === file.path);
     for (const leaf of leaves) {
-      const key = file.path + "\u0000" + leaf.id;
+      const key = file.path;
       if (this.routingMarkdown.has(key)) continue;
       this.routingMarkdown.add(key);
       try {
