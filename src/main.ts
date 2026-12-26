@@ -22,6 +22,12 @@ export default class OffidiaPlugin extends Plugin {
     });
     this.addRibbonIcon("file-plus-2", "Create Offidia workspace", () => { void this.createWorkspace(); });
     this.addCommand({ id:"create-workspace", name:"Create new workspace", callback:()=>this.createWorkspace() });
+    this.addCommand({ id:"convert-legacy-workspace", name:"Convert active legacy workspace to Markdown", checkCallback:(checking)=>{
+      const view=this.app.workspace.getActiveViewOfType(OffidiaView);
+      if(!view || view.file?.extension!=="offidia") return false;
+      if(!checking) void this.convertLegacyWorkspace(view);
+      return true;
+    }});
     this.addCommand({ id:"create-subpage", name:"Create subpage in active Offidia workspace", checkCallback:(checking)=>{
       const view=this.app.workspace.getActiveViewOfType(OffidiaView); if(!view)return false; if(!checking)view.createSubpage(); return true;
     }});
@@ -36,6 +42,27 @@ export default class OffidiaPlugin extends Plugin {
     }});
   }
   private readonly routingMarkdown = new WeakSet<WorkspaceLeaf>();
+
+  private async convertLegacyWorkspace(view: OffidiaView): Promise<void> {
+    const sourceFile = view.file;
+    if (!sourceFile || sourceFile.extension !== "offidia") return;
+    try {
+      await view.save();
+      const parsed = parseWorkspace(view.getViewData(), sourceFile.basename, sourceFile.path);
+      const targetPath = sourceFile.path.replace(/\\.offidia$/i, ".offidia.md");
+      if (this.app.vault.getAbstractFileByPath(targetPath)) {
+        new Notice("Conversion stopped: " + targetPath + " already exists. The original file was not changed.");
+        return;
+      }
+      const content = serializeMarkdownWorkspace(parsed.document, parsed.plugins, parsed.engineVersion);
+      const target = await this.app.vault.create(targetPath, content);
+      const leaf = this.app.workspace.getLeaf(false);
+      await leaf.setViewState({ type: VIEW_TYPE_OFFIDIA, state: { file: target.path } });
+      new Notice("Converted to Markdown. The original .offidia file was kept as a backup.");
+    } catch (error) {
+      new Notice("Could not convert the legacy workspace: " + errorMessage(error));
+    }
+  }
 
   private async createWorkspace(): Promise<void> {
     let title = "Untitled", path = title + ".offidia.md", suffix = 2;
