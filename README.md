@@ -33,7 +33,7 @@ The build uses the pinned Offidia source snapshot in `vendor/offidia`. It applie
 2. Copy `main.js`, `manifest.json`, and `styles.css` into `<vault>/.obsidian/plugins/offidia-workspaces/`.
 3. Restart Obsidian or reload plugins.
 4. Enable **Offidia** in Community plugins.
-5. Use the ribbon button or Command Palette → **Offidia: Create new workspace**. Each new workspace is a separate `*.offidia.md` file in the vault. Existing legacy `.offidia` files remain readable.
+5. Use the ribbon button or Command Palette → **Offidia: Create new workspace**. Each new workspace is a separate `*.offidia.md` file in the vault. Existing legacy `.offidia` files remain readable; open one and run **Offidia: Convert active legacy workspace to Markdown** to create a Markdown-backed copy without deleting the original.
 
 ## Workspace and page model
 
