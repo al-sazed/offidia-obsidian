@@ -140,4 +140,5 @@ test("Offidia Save As creates a separate vault workspace without deleting the so
   assert.ok(main.includes("const target = await this.app.vault.create(targetPath, view.getViewData())"));
   assert.ok(main.includes("await view.leaf.setViewState({ type: VIEW_TYPE_OFFIDIA, state: { file: target.path } })"));
   assert.ok(main.includes("Workspace copy created:"));
+  assert.ok(main.includes('parsed.document.docId = "obsidian-" + crypto.randomUUID().replace(/-/g, "")'));
 });
