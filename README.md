@@ -13,7 +13,7 @@ Use Offidia workspaces as Markdown-backed `.offidia.md` files inside an Obsidian
 - Switching files recreates the iframe and clears the engine's bootstrap asset map before loading a workspace, preventing sample-document assets from leaking into user files.
 - Existing standalone Offidia HTML files and legacy Offidia document JSON can be imported by opening them as `.offidia` files.
 - Password-encrypted Offidia files are rejected without modification until encryption is integrated end-to-end.
-- Embedded Offidia extensions are preserved as data but are not executed in this build. Browser-only preferences are temporary for the iframe session; IndexedDB-backed features such as browser file-handle memory are unavailable in the opaque sandbox.
+- Embedded Offidia extensions are preserved as data but are not executed in this build. Safe interface preferences (theme, language, sidebar layout, fonts and page navigation state) are persisted in Obsidian plugin data through an explicit allowlist. API keys, Notion tokens, cloud credentials, MCP tokens and plugin secrets are excluded from that persistence path. IndexedDB-backed features such as browser file-handle memory remain unavailable in the opaque sandbox.
 - Automatic Offidia self-update checks are disabled. Plugin updates must come through Obsidian/plugin releases. Offidia's Ctrl+S and Save As actions request a host save instead of opening the browser's file picker or downloading a standalone HTML copy. Browser File System Access APIs are disabled inside the sandbox.
 
 ## Build
