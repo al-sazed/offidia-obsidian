@@ -1,13 +1,17 @@
 # Changelog
 
-## 0.1.1 — first workspace/page integration test build
+## 0.1.3
 
-- Redirect Offidia Ctrl+S and Save As to the Obsidian host save lifecycle.
-- Enable debounced autosave through `TextFileView.requestSave()`.
-- Add explicit commands for creating a workspace, a subpage, and a top-level Offidia page.
-- Add a tab action for creating another workspace.
-- Route Offidia page-block links through the in-app page router.
-- Enter Offidia edit mode directly when using Obsidian-hosted page creation.
-- Keep one `.offidia` file as one workspace; nested pages remain internal to Offidia.
-- Remove the persistent iframe hover label.
-- Continue to reject encrypted workspaces without modifying their files.
+- Add Obsidian block links for individual Offidia pages. Use the Copy link to current Offidia page command to copy a link that opens the workspace at that page.
+- Preserve Obsidian's ephemeral subpath while routing a Markdown workspace into the Offidia editor.
+- Correlate every explicit snapshot request with its own response so unrelated autosave snapshots cannot acknowledge a save.
+- Refuse to write a stale snapshot when the iframe does not acknowledge the requested state.
+- Route Offidia Save As to a new vault workspace copy with an independent document ID.
+- Add a non-destructive converter for legacy .offidia workspaces.
+- Add a Notion capability audit to separate existing Offidia functionality from genuine integration gaps.
+
+## 0.1.2
+
+- Introduce Markdown-backed .offidia.md workspaces while retaining legacy .offidia support.
+- Route Ctrl+S and Save As through the Obsidian host.
+- Add Markdown workspace round-trip tests and CI install-bundle validation.

@@ -24,7 +24,7 @@ jobs:
           mkdir -p release/offidia-workspaces
           cp main.js manifest.json styles.css release/offidia-workspaces/
           node --check release/offidia-workspaces/main.js
-          node -e "const m=require('./release/offidia-workspaces/manifest.json'); if(m.id!=='offidia-workspaces'||m.version!=='0.1.2') process.exit(1)"
+          node -e "const m=require('./release/offidia-workspaces/manifest.json'); if(m.id!=='offidia-workspaces'||m.version!=='0.1.3') process.exit(1)"
           test -s release/offidia-workspaces/main.js
           test -s release/offidia-workspaces/manifest.json
           test -s release/offidia-workspaces/styles.css
