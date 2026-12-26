@@ -4,7 +4,7 @@
   let hydrating=false,changeTimer=0;
   const post=(type,payload={})=>window.parent.postMessage({channel:CHANNEL,protocol:PROTOCOL,type,payload},"*");
   const pluginBlocks=()=>PLG.list.map(plugin=>({text:typeof plugin.text==="string"?plugin.text:"",off:plugin.off===true})).filter(plugin=>plugin.text.length>0);
-  const sendSnapshot=()=>post("state",{document:window.offidia.doc(),plugins:pluginBlocks(),engineVersion:APP_VERSION,encrypted:encOn()});
+  const sendSnapshot=()=>post("state",{document:window.offidia.doc(),plugins:pluginBlocks(),engineVersion:APP_VERSION,encrypted:encOn(),pageId:S.pageId});
   const loadWorkspace=payload=>{
     if(!payload||typeof payload!=="object"||!payload.document)throw new Error("The host did not provide a valid workspace document.");
     if(payload.document.format==="offidia/encrypted")throw new Error("Password-encrypted Offidia workspaces are not supported in this build.");
@@ -45,6 +45,13 @@
       switch(message.type){
         case "load":loadWorkspace(message.payload);break;
         case "snapshot":sendSnapshot();break;
+        case "open-page":{
+          const pageId=typeof message.payload?.pageId==="string"?message.payload.pageId:"";
+          if(!pageId||!pageById(pageId)){post("error",{message:"The linked Offidia page no longer exists."});break;}
+          go(pageId);
+          post("page-opened",{pageId:S.pageId});
+          break;
+        }
         case "create-subpage":void createPage(S.pageId);break;
         case "create-root-page":void createPage(null);break;
         case "toggle-mode":{const mode=window.offidia.status().mode==="edit"?"view":"edit";window.offidia.setMode(mode);post("mode",{mode});break;}
