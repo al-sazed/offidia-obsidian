@@ -1,6 +1,6 @@
 {
   "name": "offidia-obsidian",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "description": "Offidia workspaces as native Obsidian files",
   "scripts": {

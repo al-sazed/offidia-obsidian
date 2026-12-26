@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.4
+
+- Persist safe UI preferences (theme, language, sidebar layout, fonts and navigation state) in Obsidian plugin data.
+- Seed allowlisted preferences before Offidia boots so the settings take effect on startup.
+- Exclude AI provider keys, Notion tokens, cloud credentials, MCP tokens and plugin secrets from the preference persistence bridge.
+- Generate Obsidian-compatible block IDs for imported page IDs that contain unsupported characters.
+- Use callback-based srcdoc placeholder replacement to avoid replacement-string interpolation.
+
 ## 0.1.3
 
 - Add Obsidian block links for individual Offidia pages. Use the Copy link to current Offidia page command to copy a link that opens the workspace at that page.
