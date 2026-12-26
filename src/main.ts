@@ -1,6 +1,7 @@
 import { Notice, Plugin, TextFileView, WorkspaceLeaf, TFile } from "obsidian";
 import OFFIDIA_ENGINE from "../.build/offidia.html";
 import { normalizeOffidiaPreferences } from "./preferences";
+import { EditorReadiness } from "./editor-readiness";
 import { createBlankDocument, obsidianBlockIdForPage, parseWorkspace, serializeMarkdownWorkspace, serializeWorkspace, type OffidiaPluginBlock, type WorkspacePayload } from "./workspace-format";
 
 const VIEW_TYPE_OFFIDIA = "offidia-workspace";
@@ -26,6 +27,10 @@ export default class OffidiaPlugin extends Plugin {
     ));
     this.registerExtensions(["offidia"], VIEW_TYPE_OFFIDIA);
     this.registerEvent(this.app.workspace.on("file-open", (file) => {
+      if (file) void this.routeMarkdownWorkspace(file);
+    }));
+    this.registerEvent(this.app.workspace.on("active-leaf-change", (leaf) => {
+      const file = leaf?.view instanceof TextFileView ? leaf.view.file : null;
       if (file) void this.routeMarkdownWorkspace(file);
     }));
     this.app.workspace.onLayoutReady(() => {
@@ -152,33 +157,47 @@ export default class OffidiaPlugin extends Plugin {
 
   private async routeMarkdownWorkspace(file: TFile): Promise<void> {
     if (file.extension !== "md") return;
+
     const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
-    let marked = frontmatter?.["offidia-workspace"] === true
-      || frontmatter?.["offidia-workspace"] === "true";
+    const workspaceFlag = frontmatter?.["offidia-workspace"];
+    let marked = workspaceFlag === true
+      || workspaceFlag === "true"
+      || workspaceFlag === 1
+      || workspaceFlag === "1"
+      || workspaceFlag === "yes";
     if (!marked) {
       try {
         const source = await this.app.vault.cachedRead(file);
-        const header = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(source);
-        marked = !!header && /^offidia-workspace:\s*(?:true|1|yes)\s*$/im.test(header[1]);
+        const header = /^\\uFEFF?---\\r?\\n([\\s\\S]*?)\\r?\\n---(?:\\r?\\n|$)/.exec(source);
+        marked = !!header && /^offidia-workspace:\\s*(?:true|1|yes)\\s*$/im.test(header[1]);
       } catch {
         return;
       }
     }
     if (!marked) return;
 
-    const leaves = this.app.workspace.getLeavesOfType("markdown")
-      .filter((leaf) => leaf.view instanceof TextFileView && leaf.view.file?.path === file.path);
-    for (const leaf of leaves) {
-      if (this.routingMarkdown.has(leaf)) continue;
-      this.routingMarkdown.add(leaf);
-      try {
-        const ephemeralState = leaf.view.getEphemeralState();
-        await leaf.setViewState({ type: VIEW_TYPE_OFFIDIA, state: { file: file.path } }, ephemeralState);
-      } catch (error) {
-        new Notice("Could not open Offidia Markdown workspace: " + errorMessage(error));
-      } finally {
-        this.routingMarkdown.delete(leaf);
+    // file-open can fire before Markdown has attached its TFile to the leaf.
+    // Retry briefly and also retry on active-leaf-change instead of leaving
+    // the workspace stranded in the plain Markdown guide/index view.
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const leaves = this.app.workspace.getLeavesOfType("markdown")
+        .filter((leaf) => leaf.view instanceof TextFileView && leaf.view.file?.path === file.path);
+      if (leaves.length > 0) {
+        for (const leaf of leaves) {
+          if (this.routingMarkdown.has(leaf)) continue;
+          this.routingMarkdown.add(leaf);
+          try {
+            const ephemeralState = leaf.view.getEphemeralState();
+            await leaf.setViewState({ type: VIEW_TYPE_OFFIDIA, state: { file: file.path } }, ephemeralState);
+          } catch (error) {
+            new Notice("Could not open Offidia Markdown workspace: " + errorMessage(error));
+          } finally {
+            this.routingMarkdown.delete(leaf);
+          }
+        }
+        return;
       }
+      if (attempt < 7) await new Promise<void>((resolve) => window.setTimeout(resolve, 50));
     }
   }
 }
@@ -193,6 +212,9 @@ class OffidiaView extends TextFileView {
   private themeObserver: MutationObserver | null = null;
   private readonly snapshotWaiters = new Map<string, (success: boolean) => void>();
   private snapshotSequence = 0;
+  private readonly editorReadiness = new EditorReadiness();
+  private frameGeneration = 0;
+  private saveInFlight: Promise<boolean> | null = null;
   private currentPageId = "";
   private pendingPageBlockId = "";
   private ephemeralState: Record<string, unknown> = {};
@@ -208,6 +230,7 @@ class OffidiaView extends TextFileView {
       case "loaded":
         this.engineVersion=stringValue(message.payload?.engineVersion,this.engineVersion);
         this.loading=false;
+        this.editorReadiness.markReady(this.frameGeneration);
         if(this.initialSavePending)this.initialSavePending=false;
         this.openPendingPage();
         this.postToFrame("snapshot");
@@ -223,7 +246,7 @@ class OffidiaView extends TextFileView {
       case "page-opened": this.currentPageId=stringValue(message.payload?.pageId,this.currentPageId); break;
       case "save-now": void this.save(); break;
       case "save-as": this.duplicateWorkspaceAction(this); break;
-      case "error": { this.loading=false;this.showError(stringValue(message.payload?.message,"The Offidia engine reported an error."));const requestId=stringValue(message.payload?.requestId,"");if(requestId)this.resolveSnapshotWaiter(requestId,false);break; }
+      case "error": { this.loading=false;this.editorReadiness.markFailed(this.frameGeneration);this.showError(stringValue(message.payload?.message,"The Offidia engine reported an error."));const requestId=stringValue(message.payload?.requestId,"");if(requestId)this.resolveSnapshotWaiter(requestId,false);break; }
     }
   };
   private readonly createWorkspaceAction: () => void;
@@ -269,7 +292,7 @@ class OffidiaView extends TextFileView {
     this.createFrame();
   }
   async onClose():Promise<void>{
-    if(this.frame)await this.save();
+    if(this.frame)await this.saveFreshSnapshot(undefined,false);
     window.removeEventListener("message",this.onWindowMessage);
     this.themeObserver?.disconnect();this.themeObserver=null;
     this.frame?.remove();this.frame=null;this.root?.remove();this.root=null;
@@ -289,7 +312,18 @@ class OffidiaView extends TextFileView {
     return this.saveFreshSnapshot();
   }
 
-  private async saveFreshSnapshot(clear?: boolean): Promise<boolean> {
+  private saveFreshSnapshot(clear?: boolean, reportFailure = true): Promise<boolean> {
+    if (this.saveInFlight) return this.saveInFlight;
+    const operation = this.performFreshSnapshotSave(clear, reportFailure);
+    this.saveInFlight = operation;
+    void operation.then(
+      () => { if (this.saveInFlight === operation) this.saveInFlight = null; },
+      () => { if (this.saveInFlight === operation) this.saveInFlight = null; }
+    );
+    return operation;
+  }
+
+  private async performFreshSnapshotSave(clear: boolean | undefined, reportFailure: boolean): Promise<boolean> {
     this.snapshottingForSave = true;
     let captured = false;
     try {
@@ -298,15 +332,30 @@ class OffidiaView extends TextFileView {
       this.snapshottingForSave = false;
     }
     if (!captured) {
-      this.showError("Offidia could not confirm the latest editor snapshot. The vault file was left unchanged to avoid overwriting it with stale content.");
+      // Keep the last confirmed vault contents untouched without covering the editor.
+      if (reportFailure) {
+        new Notice("Offidia could not confirm the latest editor snapshot. The vault file was left unchanged to avoid overwriting it with stale content.", 10000);
+      }
       return false;
     }
     await super.save(clear);
     return true;
   }
 
-  private captureSnapshot(timeoutMs = 1600): Promise<boolean> {
-    if (!this.frame?.contentWindow || this.loading) return Promise.resolve(false);
+  private async captureSnapshot(timeoutMs = 2500): Promise<boolean> {
+    const frame = this.frame;
+    const generation = this.frameGeneration;
+    if (!frame?.contentWindow) return false;
+
+    // TextFileView can reuse a view instance for another file. Wait until this
+    // exact iframe has hydrated the document before asking it for a snapshot.
+    const ready = await this.editorReadiness.wait(generation, 8000);
+    if (!ready
+      || generation !== this.frameGeneration
+      || frame !== this.frame
+      || !frame.contentWindow
+      || this.loading) return false;
+
     const requestId = "snapshot-" + (++this.snapshotSequence);
     return new Promise((resolve) => {
       let settled = false;
@@ -330,7 +379,11 @@ class OffidiaView extends TextFileView {
   createSubpage():void{this.postToFrame("create-subpage");}
   createTopLevelPage():void{this.postToFrame("create-root-page");}
   private createFrame():void{
-    if(!this.root)return;this.frame?.remove();
+    if(!this.root)return;
+    this.frameGeneration=this.editorReadiness.begin();
+    this.loading=true;
+    for(const finish of [...this.snapshotWaiters.values()])finish(false);
+    this.frame?.remove();this.frame=null;
     const frame=document.createElement("iframe");
     frame.className="offidia-view-frame";frame.title="";
     frame.setAttribute("sandbox","allow-scripts allow-forms allow-downloads");
@@ -355,7 +408,7 @@ class OffidiaView extends TextFileView {
       this.engineVersion=workspace.engineVersion??this.engineVersion;
       this.currentPageId=typeof workspace.document.home === "string" ? workspace.document.home : "";
       this.loading=true;this.postToFrame("load",{document:workspace.document,plugins:workspace.plugins,preferences:this.getPreferences()});
-    }catch(error){this.loading=false;this.showError(errorMessage(error));}
+    }catch(error){this.loading=false;this.editorReadiness.markFailed(this.frameGeneration);this.showError(errorMessage(error));}
   }
   private acceptSnapshot(payload:Record<string,unknown>|undefined):boolean{
     if(!payload||this.loading)return false;

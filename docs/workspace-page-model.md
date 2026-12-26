@@ -27,6 +27,12 @@ This is deliberate. Turning every Offidia subpage into a separate Markdown file 
 
 That is a different storage architecture, not a cosmetic option. It would require a migration and compatibility layer for parent-child moves, cross-page database relations, trash and restore, page templates, linked blocks, asset ownership, page IDs, import and export, and atomic multi-file updates. It should not be mixed into the first stable workspace-file integration.
 
+## Open, switch, and save lifecycle
+
+Each iframe has an independent load generation. A snapshot is accepted only after that exact frame reports that the workspace document has hydrated; replacing a frame invalidates pending readiness and snapshot waiters from the previous document. Overlapping save requests are coalesced. A failed snapshot leaves the last confirmed vault contents untouched and reports a Notice rather than covering the editor with an error panel.
+
+Marked Markdown workspaces are routed from both `file-open` and `active-leaf-change`. The router briefly retries while Obsidian attaches the Markdown leaf, avoiding a plain Markdown fallback that shows only the guide and page index. The Markdown parser tolerates UTF-8 BOM and CRLF line endings from external editors.
+
 ## Autosave
 
 Every Offidia document mutation is observed by the host bridge. The host requests Obsidian's debounced `TextFileView.requestSave()` when the serialized workspace changes. The integration also captures a fresh iframe snapshot before an explicit save or view close. The vault Markdown file is the durable source of truth. Safe UI preferences are stored separately in Obsidian plugin data through an allowlist; credentials and provider tokens are excluded. Offidia's standalone browser-file picker and download save path must never be used inside the Obsidian iframe.

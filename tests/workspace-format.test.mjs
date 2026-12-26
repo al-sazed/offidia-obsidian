@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { normalizeOffidiaPreferences, isPersistableOffidiaPreferenceKey } from "../src/preferences.ts";
+import { EditorReadiness } from "../src/editor-readiness.ts";
 import { obsidianBlockIdForPage, parseWorkspace, serializeWorkspace, serializeMarkdownWorkspace, createBlankDocument } from "../src/workspace-format.ts";
 
 test("empty file creates a minimal blank Offidia document", () => {
@@ -93,6 +94,14 @@ test("Markdown workspace is a normal Markdown file with a round-trippable hidden
   assert.equal(parsed.engineVersion, "1.4.1");
 });
 
+test("Markdown workspace parser accepts UTF-8 BOM and CRLF from external editors", () => {
+  const document = createBlankDocument("External edit", "external-edit");
+  const markdown = serializeMarkdownWorkspace(document, [], "1.4.1");
+  const externalEditorOutput = "\\uFEFF" + markdown.replace(/\\n/g, "\\r\\n");
+  const parsed = parseWorkspace(externalEditorOutput, "External edit", "External edit.offidia.md");
+  assert.deepEqual(parsed.document, document);
+});
+
 test("Markdown workspace parser refuses missing or corrupted hidden payload", () => {
   const missing = "---\noffidia-workspace: true\n---\n\nNo payload.";
   assert.throws(() => parseWorkspace(missing, "Broken", "Broken.offidia.md"), /not valid JSON|payload is missing|supported Offidia/);
@@ -174,14 +183,57 @@ test("Obsidian page links preserve subpaths and navigate inside the Offidia work
   assert.ok(bridge.includes("pageId:S.pageId"));
 });
 
-test("saving is refused when the iframe does not confirm a fresh snapshot", () => {
+test("snapshot capture waits for the current iframe to finish loading before requesting state", () => {
   const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
-  assert.ok(main.includes("private captureSnapshot(timeoutMs = 1600): Promise<boolean>"));
-  assert.ok(main.includes("if (!captured)"));
-  assert.ok(main.includes("The vault file was left unchanged"));
+  assert.ok(main.includes("this.editorReadiness.begin()"));
+  assert.ok(main.includes("await this.editorReadiness.wait(generation, 8000)"));
+  assert.ok(main.includes("generation !== this.frameGeneration"));
   assert.ok(main.includes("this.resolveSnapshotWaiter(requestId,false)"));
+  assert.ok(main.includes("this.saveFreshSnapshot(undefined,false)"));
+  assert.ok(main.includes("vault file was left unchanged"));
 });
 
+
+test("new iframe generations invalidate readiness waits from older documents", async () => {
+  const readiness = new EditorReadiness();
+  const first = readiness.begin();
+  const pendingFirst = readiness.wait(first, 1000);
+  const second = readiness.begin();
+  assert.equal(await pendingFirst, false);
+  assert.equal(readiness.markReady(first), false);
+  const pendingSecond = readiness.wait(second, 1000);
+  assert.equal(readiness.markReady(second), true);
+  assert.equal(await pendingSecond, true);
+});
+
+test("snapshot readiness does not resolve until the workspace has hydrated", async () => {
+  const readiness = new EditorReadiness();
+  const generation = readiness.begin();
+  let settled = false;
+  const pending = readiness.wait(generation, 1000).then(value => { settled = true; return value; });
+  await Promise.resolve();
+  assert.equal(settled, false);
+  assert.equal(readiness.markReady(generation), true);
+  assert.equal(await pending, true);
+  assert.equal(settled, true);
+});
+
+test("failed or timed-out editor loads cannot be treated as ready", async () => {
+  const readiness = new EditorReadiness();
+  const failedGeneration = readiness.begin();
+  assert.equal(readiness.markFailed(failedGeneration), true);
+  assert.equal(await readiness.wait(failedGeneration, 10), false);
+  const timedOutGeneration = readiness.begin();
+  assert.equal(await readiness.wait(timedOutGeneration, 1), false);
+  assert.equal(readiness.markReady(timedOutGeneration), true);
+});
+
+test("Markdown workspace routing retries after the active leaf changes", () => {
+  const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
+  assert.ok(main.includes(`this.registerEvent(this.app.workspace.on("active-leaf-change"`));
+  assert.ok(main.includes("for (let attempt = 0; attempt < 8; attempt++)"));
+  assert.ok(main.includes("window.setTimeout(resolve, 50)"));
+});
 
 test("save acknowledgements are correlated to the exact snapshot request", () => {
   const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");

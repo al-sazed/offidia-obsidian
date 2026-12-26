@@ -257,7 +257,8 @@ function parseMarkdownWorkspace(source: string, title: string, stableId: string)
 }
 
 export function parseWorkspace(source: string, title: string, stableId: string): ParsedWorkspace {
-  const trimmed = source.trim();
+  // Some external Markdown editors save UTF-8 with a leading BOM.
+  const trimmed = source.replace(/^\\uFEFF/, "").trim();
 
   if (/<!--\s*OFFIDIA-WORKSPACE-DATA:V1\b/i.test(trimmed)) {
     return parseMarkdownWorkspace(trimmed, title, stableId);

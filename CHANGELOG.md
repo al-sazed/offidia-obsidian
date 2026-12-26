@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.5
+
+- Gate snapshots on the current iframe generation finishing document hydration; stale or booting frames cannot acknowledge saves.
+- Coalesce overlapping saves and report snapshot failures without covering the editor UI.
+- Retry marked Markdown workspace routing after leaf activation so `.offidia.md` files do not remain in the plain Markdown guide view.
+- Accept UTF-8 BOM and CRLF output from external Markdown editors.
+- Add iframe lifecycle and external-editor regression tests.
+
 ## 0.1.4
 
 - Persist safe UI preferences (theme, language, sidebar layout, fonts and navigation state) in Obsidian plugin data.
