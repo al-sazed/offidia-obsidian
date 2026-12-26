@@ -21,7 +21,7 @@ Use Offidia workspaces as native `.offidia` files inside an Obsidian vault.
 Requirements: Node.js 22 or newer and npm.
 
 ```sh
-npm ci
+npm install
 npm run verify
 ```
 

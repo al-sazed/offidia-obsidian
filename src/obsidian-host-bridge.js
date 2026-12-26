@@ -21,7 +21,7 @@
         case "load":loadWorkspace(message.payload);break;
         case "snapshot":sendSnapshot();break;
         case "toggle-mode":{const mode=window.offidia.status().mode==="edit"?"view":"edit";window.offidia.setMode(mode);post("mode",{mode});break;}
-        case "set-mode":if(message.payload?.mode==="edit"||message.payload?.mode==="view"){window.offidia.setMode(message.payload.mode);post("mode",{mode:message.payload.mode});}break;
+        case "set-mode":if(message.payload?.mode==="edit"||message.payload?.mode==="view"){window.offidia.setMode(message.payload.mode);post("mode",{mode:message.payload.mode});}break;\n        case "set-theme":if(message.payload?.theme==="dark"||message.payload?.theme==="light")setTheme(message.payload.theme);break;
       }
     }catch(error){post("error",{message:error instanceof Error?error.message:String(error)});}
   });
