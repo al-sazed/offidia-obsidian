@@ -33,7 +33,17 @@ let drafts = fs.readFileSync(draftPath, "utf8");
 const draftHook = /function checkDraft\(\) \{\s*const r = draftNext\(draftList\(S\.doc\.docId\), draftAutoOn\(\)\)[\s\S]*?\n\}/;
 if (!draftHook.test(drafts)) fail("Could not locate the expected browser-draft startup hook.");
 drafts = drafts.replace(draftHook, "function checkDraft() { return false } // Obsidian owns durable persistence.");
+const draftWantedPattern = /const draftWanted = \(\) => !F\.handle \|\| !!F\.handle\.save/;
+if (!draftWantedPattern.test(drafts)) fail("Could not locate the expected Offidia draft scheduling hook.");
+drafts = drafts.replace(draftWantedPattern, "const draftWanted = () => false");
 fs.writeFileSync(draftPath, drafts);
+
+const savePath = path.join(work, "src", "js", "app-mode-save.js");
+let saveCode = fs.readFileSync(savePath, "utf8");
+const saveHook = "async function saveNow() {";
+if (!saveCode.includes(saveHook)) fail("Could not locate the expected Offidia save command hook.");
+saveCode = saveCode.replace(saveHook, saveHook + "\n  if (window.offidiaObsidianHost) { window.offidiaObsidianHost.requestSave(); return }");
+fs.writeFileSync(savePath, saveCode);
 
 const result = spawnSync(process.execPath, ["tools/build.mjs", "--reset-doc", "--out", htmlPath], { cwd: work, stdio: "inherit" });
 if (result.status !== 0) fail("The upstream Offidia build failed.");

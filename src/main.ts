@@ -34,7 +34,8 @@ class OffidiaView extends TextFileView {
   private engineVersion="unknown";
   private lastError="";
   private initialSavePending=false;
-  private loading=false;\n  private themeObserver: MutationObserver | null = null;
+  private loading=false;
+  private themeObserver: MutationObserver | null = null;
   private readonly onWindowMessage=(event:MessageEvent<HostMessage>):void=>{
     if(!this.frame||event.source!==this.frame.contentWindow)return;
     const message=event.data;
@@ -60,10 +61,14 @@ class OffidiaView extends TextFileView {
   async onOpen():Promise<void>{
     this.contentEl.empty();this.contentEl.addClass("offidia-view-container");
     this.root=this.contentEl.createDiv({cls:"offidia-view-root"});
-    window.addEventListener("message",this.onWindowMessage);\n    this.themeObserver = new MutationObserver(() => this.syncTheme());\n    this.themeObserver.observe(document.body, { attributes:true, attributeFilter:["class"] });\n    this.createFrame();
+    window.addEventListener("message",this.onWindowMessage);
+    this.themeObserver = new MutationObserver(() => this.syncTheme());
+    this.themeObserver.observe(document.body, { attributes:true, attributeFilter:["class"] });
+    this.createFrame();
   }
   async onClose():Promise<void>{
-    window.removeEventListener("message",this.onWindowMessage);\n    this.themeObserver?.disconnect();this.themeObserver=null;
+    window.removeEventListener("message",this.onWindowMessage);
+    this.themeObserver?.disconnect();this.themeObserver=null;
     this.frame?.remove();this.frame=null;this.root?.remove();this.root=null;
   }
   getViewData():string{return this.data;}
@@ -77,12 +82,17 @@ class OffidiaView extends TextFileView {
     if(!this.root)return;this.frame?.remove();
     const frame=document.createElement("iframe");
     frame.className="offidia-view-frame";frame.title="Offidia workspace";
-    frame.setAttribute("sandbox","allow-scripts allow-forms");
+    frame.setAttribute("sandbox","allow-scripts allow-forms allow-downloads");
     frame.setAttribute("referrerpolicy","no-referrer");
     frame.setAttribute("aria-label","Offidia workspace editor");
-    const theme=this.getObsidianTheme();\n    frame.style.colorScheme=theme;\n    frame.srcdoc=OFFIDIA_ENGINE.replace("__OFFIDIA_THEME__",theme);\n    this.frame=frame;this.root.empty();this.root.appendChild(frame);
+    const theme=this.getObsidianTheme();
+    frame.style.colorScheme=theme;
+    frame.srcdoc=OFFIDIA_ENGINE.replace("__OFFIDIA_THEME__",theme);
+    this.frame=frame;this.root.empty();this.root.appendChild(frame);
   }
-  private getObsidianTheme():"dark"|"light"{return document.body.classList.contains("theme-dark")?"dark":"light";}\n  private syncTheme():void{const theme=this.getObsidianTheme();if(this.frame)this.frame.style.colorScheme=theme;this.postToFrame("set-theme",{theme});}\n  private loadIntoFrame():void{
+  private getObsidianTheme():"dark"|"light"{return document.body.classList.contains("theme-dark")?"dark":"light";}
+  private syncTheme():void{const theme=this.getObsidianTheme();if(this.frame)this.frame.style.colorScheme=theme;this.postToFrame("set-theme",{theme});}
+  private loadIntoFrame():void{
     try{
       const title=this.file?.basename??"Untitled", stableId=this.file?.path??title;
       const workspace=parseWorkspace(this.data,title,stableId);

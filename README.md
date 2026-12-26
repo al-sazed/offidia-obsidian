@@ -9,12 +9,12 @@ Use Offidia workspaces as native `.offidia` files inside an Obsidian vault.
 - Obsidian owns the workspace file and its save lifecycle.
 - Each `.offidia` file opens in a dedicated `TextFileView`.
 - The Offidia application engine is bundled into the plugin, not copied into every workspace.
-- The engine runs in a sandboxed iframe and communicates with Obsidian through a small, versioned message protocol.
+- The engine runs in a sandboxed iframe and communicates with Obsidian through a small, versioned message protocol. Offidia's browser-draft persistence is disabled in this host build; Obsidian owns durable saves.
 - Switching files recreates the iframe to avoid leaking in-memory state or assets between workspaces.
 - Existing standalone Offidia HTML files and legacy Offidia document JSON can be imported by opening them as `.offidia` files.
 - Password-encrypted Offidia files are rejected without modification until encryption is integrated end-to-end.
 - Embedded Offidia extensions are preserved as data but are not executed in this build.
-- Automatic Offidia self-update checks are disabled. Plugin updates must come through Obsidian/plugin releases.
+- Automatic Offidia self-update checks are disabled. Plugin updates must come through Obsidian/plugin releases. Offidia's Ctrl+S shortcut requests a host save instead of downloading a standalone HTML copy.
 
 ## Build
 
@@ -30,7 +30,7 @@ The build uses the pinned Offidia source snapshot in `vendor/offidia`. It applie
 ## Install for local testing
 
 1. Run `npm run build`.
-2. Copy `main.js`, `manifest.json`, and `styles.css` into `<vault>/.obsidian/plugins/offidia-obsidian/`.
+2. Copy `main.js`, `manifest.json`, and `styles.css` into `<vault>/.obsidian/plugins/offidia-workspaces/`.
 3. Restart Obsidian or reload plugins.
 4. Enable **Offidia** in Community plugins.
 5. Use the ribbon button or command **Offidia: Create new workspace**.
