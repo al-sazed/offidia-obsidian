@@ -1,13 +1,13 @@
 # Offidia for Obsidian
 
-Use Offidia workspaces as native `.offidia` files inside an Obsidian vault.
+Use Offidia workspaces as Markdown-backed `.offidia.md` files inside an Obsidian vault, while retaining support for legacy `.offidia` files.
 
 > **Development status:** early development. This is not yet a stable or community-published plugin. Keep backups of important workspaces and do not use it as the only copy of important data.
 
 ## Current design
 
 - Obsidian owns the workspace file and its save lifecycle.
-- Each `.offidia` file opens in a dedicated `TextFileView`.
+- New workspaces are standard Markdown files named `*.offidia.md`; a frontmatter marker routes them into a dedicated `TextFileView` while they remain `.md` files in the vault.
 - The Offidia application engine is bundled into the plugin, not copied into every workspace.
 - The engine runs in a sandboxed iframe and communicates with Obsidian through a small, versioned message protocol. Offidia's browser-draft persistence is disabled in this host build; Obsidian owns durable saves.
 - Switching files recreates the iframe and clears the engine's bootstrap asset map before loading a workspace, preventing sample-document assets from leaking into user files.
@@ -33,11 +33,11 @@ The build uses the pinned Offidia source snapshot in `vendor/offidia`. It applie
 2. Copy `main.js`, `manifest.json`, and `styles.css` into `<vault>/.obsidian/plugins/offidia-workspaces/`.
 3. Restart Obsidian or reload plugins.
 4. Enable **Offidia** in Community plugins.
-5. Use the **+** action in an open Offidia tab, the ribbon button, or Command Palette → **Offidia: Create new workspace**. Each new workspace is a separate `.offidia` file in the vault; open existing workspaces from Obsidian's File Explorer.
+5. Use the ribbon button or Command Palette → **Offidia: Create new workspace**. Each new workspace is a separate `*.offidia.md` file in the vault. Existing legacy `.offidia` files remain readable.
 
 ## Workspace and page model
 
-One `.offidia` file is one complete workspace. Nested pages, databases, rows, templates, assets, and relationships stay inside that workspace document. The Obsidian File Explorer shows one file per workspace; Offidia's own sidebar shows that workspace's page tree.
+One `*.offidia.md` file is one complete workspace. Legacy `.offidia` JSON/container files are still supported. Nested pages, databases, rows, templates, assets, and relationships stay inside that workspace document. The Obsidian File Explorer shows one Markdown file per workspace; Offidia's own sidebar shows that workspace's page tree. The Markdown envelope includes frontmatter (`offidia-workspace: true`, `tags: [offidia]`), a readable page-title index with stable block IDs, and the complete Offidia payload inside a Base64-encoded HTML comment. The payload is invisible in rendered preview and survives ordinary Markdown parsing.
 
 Obsidian's generic **New note** command continues to create a Markdown note. It does not silently attach notes to whichever Offidia workspace happens to be active. Use **Offidia: Create new workspace** for another workspace file, **Offidia: Create subpage in active Offidia workspace** for a child page, or **Offidia: Create top-level page in active Offidia workspace** for an unparented page.
 
@@ -49,7 +49,7 @@ See [the workspace/page model decision](docs/workspace-page-model.md).
 
 This first integration targets Obsidian desktop only. It does not expose Offidia's standalone HTML shell as a separate document inside the vault: internal Offidia pages and database rows remain inside one `.offidia` file and do not become separate Markdown files or Obsidian graph nodes.
 
-The `.offidia` container currently stores the Offidia document JSON, plugin-block payloads, and pinned engine version. The parser also accepts a standalone Offidia HTML document and legacy Offidia JSON.
+The `.offidia.md` Markdown envelope stores the Offidia document JSON, plugin-block payloads, and pinned engine version in a hidden encoded comment. The parser also accepts legacy `.offidia` containers, raw Offidia JSON, and standalone Offidia HTML documents.
 
 Encrypted workspaces are intentionally unsupported. The plugin refuses to load them rather than risk writing plaintext over an encrypted file. Obsidian's vault is the durable save target; browser-only settings are not currently persisted by the plugin. Some upstream features that depend on IndexedDB, browser file pickers, cloud handles, or background browser storage are unavailable inside the sandbox. Very large workspaces still need dedicated memory/size testing in Obsidian; do not assume Offidia's standalone multi-gigabyte asset limits automatically apply to Obsidian's text-file view.
 
