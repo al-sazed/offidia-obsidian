@@ -137,8 +137,8 @@ test("legacy conversion is available and preserves the original file", () => {
 test("Offidia Save As creates a separate vault workspace without deleting the source", () => {
   const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
   assert.ok(main.includes('case "save-as": this.duplicateWorkspaceAction(this); break;'));
-  assert.ok(main.includes("const target = await this.app.vault.create(targetPath, view.getViewData())"));
+  assert.ok(main.includes("const target = await this.app.vault.create(targetPath, copiedData)"));
   assert.ok(main.includes("await view.leaf.setViewState({ type: VIEW_TYPE_OFFIDIA, state: { file: target.path } })"));
-  assert.ok(main.includes("Workspace copy created:"));
+  assert.ok(main.includes("const copiedData = markdown"));\n  assert.ok(main.includes("Workspace copy created:"));
   assert.ok(main.includes('parsed.document.docId = "obsidian-" + crypto.randomUUID().replace(/-/g, "")'));
 });
