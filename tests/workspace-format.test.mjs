@@ -44,7 +44,8 @@ test("malformed workspace JSON is rejected", () => {
 test("embedded build patch routes Offidia page-block links through the internal router", () => {
   const build = readFileSync(new URL("../build.mjs", import.meta.url), "utf8");
   assert.ok(build.includes("a.classList.contains('plink')"));
-  assert.ok(build.includes("followLink(a.getAttribute"));
+  assert.ok(build.includes("go(pageId)"));
+  assert.ok(build.includes("followLink(href)"));
 });
 
 test("Obsidian exposes separate workspace, subpage and root-page commands", () => {
@@ -52,6 +53,9 @@ test("Obsidian exposes separate workspace, subpage and root-page commands", () =
   assert.ok(main.includes('id:"create-workspace"'));
   assert.ok(main.includes('id:"create-subpage"'));
   assert.ok(main.includes('id:"create-root-page"'));
+  const bridge = readFileSync(new URL("../src/obsidian-host-bridge.js", import.meta.url), "utf8");
+  assert.ok(bridge.includes("await enterEdit()"));
+  assert.ok(bridge.includes("addPage(parentId)"));
 });
 
 test("standalone save and Save As paths are intercepted by the Obsidian host", () => {

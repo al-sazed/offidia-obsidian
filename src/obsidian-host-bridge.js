@@ -14,6 +14,15 @@
     post("loaded",{engineVersion:APP_VERSION});
   };
   window.offidiaObsidianHost = Object.freeze({ requestSave: () => post("changed") });
+  const createPage = async (parentId) => {
+    try {
+      if (S.mode !== "edit") await enterEdit();
+      if (S.mode !== "edit") return;
+      addPage(parentId);
+    } catch (error) {
+      post("error", { message: error instanceof Error ? error.message : String(error) });
+    }
+  };
   window.addEventListener("message",event=>{
     if(event.source!==window.parent)return;
     const message=event.data;if(!message||message.channel!==CHANNEL||message.protocol!==PROTOCOL)return;
@@ -21,8 +30,8 @@
       switch(message.type){
         case "load":loadWorkspace(message.payload);break;
         case "snapshot":sendSnapshot();break;
-        case "create-subpage":addPage(S.pageId);break;
-        case "create-root-page":addPage(null);break;
+        case "create-subpage":void createPage(S.pageId);break;
+        case "create-root-page":void createPage(null);break;
         case "toggle-mode":{const mode=window.offidia.status().mode==="edit"?"view":"edit";window.offidia.setMode(mode);post("mode",{mode});break;}
         case "set-mode":if(message.payload?.mode==="edit"||message.payload?.mode==="view"){window.offidia.setMode(message.payload.mode);post("mode",{mode:message.payload.mode});}break;
         case "set-theme":if(message.payload?.theme==="dark"||message.payload?.theme==="light")setTheme(message.payload.theme);break;
