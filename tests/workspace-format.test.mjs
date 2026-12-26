@@ -156,8 +156,8 @@ test("Markdown page index exposes stable Obsidian block anchors", () => {
   });
   const markdown = serializeMarkdownWorkspace(document, [], "1.4.1");
   assert.equal(obsidianBlockIdForPage("p-child-123"), "offidia-p-child-123");
-  assert.match(markdown, /\\^offidia-p-home/);
-  assert.match(markdown, /\\^offidia-p-child-123/);
+  assert.ok(markdown.includes("^offidia-p-home"));
+  assert.ok(markdown.includes("^offidia-p-child-123"));
 });
 
 test("Obsidian page links preserve subpaths and navigate inside the Offidia workspace", () => {
