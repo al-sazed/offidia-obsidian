@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.7
+
+- Require an explicit iframe-to-Obsidian host handshake before the editor can report a connected save target.
+- Add a Command Palette diagnostics report showing plugin version, active file/frame binding, iframe messages, snapshot responses and last vault-save result.
+- Force Offidia's own File System Access detection off in this host build, in addition to disabling browser file-picker APIs.
+- Prioritize the Obsidian-host save status even if upstream Offidia retains stale file-handle state.
+- Turn silent save precondition exits into visible, actionable save errors.
+
 ## 0.1.6
 
 - Write fresh Offidia snapshots directly to the captured Obsidian vault file with an external-edit conflict check.

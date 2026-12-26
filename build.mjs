@@ -68,11 +68,14 @@ fs.writeFileSync(linkPath, linkCode);
 
 const syncPath = path.join(work, "src", "js", "sync-file.js");
 let syncCode = fs.readFileSync(syncPath, "utf8");
+if (!syncCode.includes("const hasFsa = typeof window.showOpenFilePicker === 'function'")) fail("Could not locate Offidia File System Access detection.");
+syncCode = syncCode.replace("const hasFsa = typeof window.showOpenFilePicker === 'function'", "const hasFsa = false // Obsidian owns the file save lifecycle.");
 const statusAnchor = "  else if (!F.handle && window.offidiaMobile) {";
 if (!syncCode.includes(statusAnchor)) fail("Could not locate Offidia's storage-status branch.");
-syncCode = syncCode.replace(statusAnchor, `  else if (!F.handle && window.offidiaObsidianHost) {
+syncCode = syncCode.replace(statusAnchor, `  else if (window.offidiaObsidianHost) {
     const host = window.offidiaObsidianHost.status();
-    if (host.state === "error") { cls = "bad"; text = tt("Vault save failed · Ctrl+S to retry"); }
+    if (!host.connected) { cls = "warn"; text = tt("Waiting for Obsidian host…"); }
+    else if (host.state === "error") { cls = "bad"; text = tt("Vault save failed · Ctrl+S to retry"); }
     else if (host.state === "saving" || dirty()) { cls = "busy"; text = tt("Saving to Obsidian vault…"); }
     else { cls = "ok"; text = tt("Saved in Obsidian vault"); }
   }
@@ -126,8 +129,12 @@ for (const marker of [
   "Saved in Obsidian vault",
   'case "save-complete"',
   'hostSaveState="saving"',
-  "This workspace is stored in the Obsidian vault"
+  "This workspace is stored in the Obsidian vault",
+  "Waiting for Obsidian host",
+  'case "host-connected"',
+  "const hasFsa = false"
 ]) {
   if (!engine.includes(marker)) fail("Generated Offidia engine is missing a host-save integration marker: " + marker);
 }
-console.log("[build] Offidia engine embedded; Obsidian vault persistence and status bridge verified.");
+if (!bundle.includes("Show save bridge diagnostics") || !bundle.includes("Offidia save bridge diagnostics")) fail("Plugin bundle is missing the save bridge diagnostics command.");
+console.log("[build] Offidia engine embedded; Obsidian vault persistence, explicit handshake, diagnostics and browser file-picker shutdown verified.");

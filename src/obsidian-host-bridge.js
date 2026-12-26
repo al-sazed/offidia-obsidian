@@ -1,7 +1,7 @@
 (() => {
   "use strict";
   const CHANNEL="offidia-obsidian",PROTOCOL=1;
-  let hydrating=false,changeTimer=0,hostSaveState="saved",hostSaveError="";
+  let hydrating=false,changeTimer=0,hostConnected=false,pluginVersion="unknown",hostSaveState="connecting",hostSaveError="";
   const post=(type,payload={})=>window.parent.postMessage({channel:CHANNEL,protocol:PROTOCOL,type,payload},"*");
   const safePreferenceKeys = new Set([
     "offidia:theme","offidia:lang","offidia:region","offidia:week-start",
@@ -75,7 +75,7 @@
     requestSave: () => post("changed"),
     save: () => post("save-now"),
     saveAs: () => post("save-as"),
-    status: () => ({state:hostSaveState,error:hostSaveError})
+    status: () => ({state:hostSaveState,error:hostSaveError,connected:hostConnected,pluginVersion})
   });
 
   // Catch Save inside the iframe before Offidia's standalone HTML save handler
@@ -103,6 +103,13 @@
     try{
       switch(message.type){
         case "load":loadWorkspace(message.payload);break;
+        case "host-connected":
+          hostConnected=true;
+          pluginVersion=typeof message.payload?.pluginVersion==="string"?message.payload.pluginVersion:"unknown";
+          hostSaveState=dirty()?"saving":"saved";
+          hostSaveError="";
+          renderStatus();
+          break;
         case "snapshot":sendSnapshot(typeof message.payload?.requestId==="string"?message.payload.requestId:undefined);break;
         case "save-complete":{
           const revision=typeof message.payload?.revision==="number"?message.payload.revision:-1;

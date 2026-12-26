@@ -7,6 +7,7 @@ import { createBlankDocument, obsidianBlockIdForPage, parseWorkspace, serializeM
 const VIEW_TYPE_OFFIDIA = "offidia-workspace";
 const CHANNEL = "offidia-obsidian";
 const PROTOCOL = 1;
+const PLUGIN_VERSION = "0.1.7";
 interface HostMessage { channel: string; protocol: number; type: string; payload?: Record<string, unknown>; }
 
 export default class OffidiaPlugin extends Plugin {
@@ -58,6 +59,11 @@ export default class OffidiaPlugin extends Plugin {
     }});
     this.addCommand({ id:"save-workspace", name:"Save active workspace", checkCallback:(checking)=>{
       const view=this.app.workspace.getActiveViewOfType(OffidiaView); if(!view)return false; if(!checking)void view.save(); return true;
+    }});
+    this.addCommand({ id:"save-bridge-diagnostics", name:"Show save bridge diagnostics", checkCallback:(checking)=>{
+      const view=this.app.workspace.getActiveViewOfType(OffidiaView); if(!view)return false;
+      if(!checking)new Notice(view.getSaveDiagnostics(),20000);
+      return true;
     }});
     this.addCommand({ id:"copy-current-page-link", name:"Copy link to current Offidia page", checkCallback:(checking)=>{
       const view=this.app.workspace.getActiveViewOfType(OffidiaView);
@@ -227,15 +233,31 @@ class OffidiaView extends TextFileView {
   private pendingPageBlockId = "";
   private ephemeralState: Record<string, unknown> = {};
   private snapshottingForSave = false;
+  private bridgeReady=false;
+  private lastHostMessageType="none";
+  private lastHostMessageAt=0;
+  private readonly hostMessageCounts=new Map<string,number>();
+  private saveAttempts=0;
+  private snapshotResponses=0;
+  private lastSaveResult="not attempted";
+  private lastSaveError="";
+  private lastSavedPath="";
   private readonly onWindowMessage=(event:MessageEvent<HostMessage>):void=>{
     if(!this.frame||event.source!==this.frame.contentWindow)return;
     const message=event.data;
     if(!message||message.channel!==CHANNEL||message.protocol!==PROTOCOL)return;
+    this.lastHostMessageType=message.type;
+    this.lastHostMessageAt=Date.now();
+    this.hostMessageCounts.set(message.type,(this.hostMessageCounts.get(message.type)??0)+1);
     switch(message.type){
       case "ready":
+        this.bridgeReady=true;
         this.engineVersion=stringValue(message.payload?.engineVersion,"unknown");
+        this.postToFrame("host-connected",{pluginVersion:PLUGIN_VERSION,viewType:VIEW_TYPE_OFFIDIA});
         this.loadIntoFrame(); break;
       case "loaded":
+        this.lastSaveResult="workspace loaded from vault";
+        this.lastSavedPath=this.file?.path??"";
         this.engineVersion=stringValue(message.payload?.engineVersion,this.engineVersion);
         this.loading=false;
         this.editorReadiness.markReady(this.frameGeneration);
@@ -248,7 +270,10 @@ class OffidiaView extends TextFileView {
       case "state": {
         const requestId = stringValue(message.payload?.requestId, "");
         if (requestId) {
-          if (this.snapshotWaiters.has(requestId)) this.resolveSnapshotWaiter(requestId, message.payload ?? null);
+          if (this.snapshotWaiters.has(requestId)) {
+            this.snapshotResponses++;
+            this.resolveSnapshotWaiter(requestId, message.payload ?? null);
+          }
         } else {
           this.acceptSnapshot(message.payload);
         }
@@ -359,6 +384,28 @@ class OffidiaView extends TextFileView {
     return this.saveFreshSnapshot();
   }
 
+  getSaveDiagnostics():string {
+    const messages=[...this.hostMessageCounts.entries()].map(([type,count])=>type+":"+count).join(", ")||"none";
+    const lastMessage=this.lastHostMessageAt?this.lastHostMessageType+" at "+new Date(this.lastHostMessageAt).toLocaleTimeString():"none";
+    return [
+      "Offidia save bridge diagnostics",
+      "Plugin version: "+PLUGIN_VERSION,
+      "Workspace file: "+(this.file?.path??"none"),
+      "Iframe: "+(this.frame?"present":"missing")+" (generation "+this.frameGeneration+")",
+      "Frame file path: "+(this.frameFilePath||"none"),
+      "Bridge ready: "+(this.bridgeReady?"yes":"no"),
+      "Editor loading: "+(this.loading?"yes":"no"),
+      "Workspace switching: "+(this.switchingFile?"yes":"no"),
+      "Last iframe message: "+lastMessage,
+      "Message counts: "+messages,
+      "Save attempts: "+this.saveAttempts,
+      "Snapshot responses: "+this.snapshotResponses,
+      "Last save result: "+this.lastSaveResult,
+      "Last saved file: "+(this.lastSavedPath||"none"),
+      "Last save error: "+(this.lastSaveError||"none")
+    ].join("\n");
+  }
+
   private saveFreshSnapshot(_clear?: boolean, reportFailure = true): Promise<boolean> {
     if(this.saveInFlight) {
       this.saveQueued=true;
@@ -383,7 +430,12 @@ class OffidiaView extends TextFileView {
     const targetPath=targetFile?.path??"";
     const frame=this.frame;
     const generation=this.frameGeneration;
-    if(!targetFile || !frame || !targetPath || this.switchingFile || targetPath!==this.frameFilePath)return false;
+    this.saveAttempts++;
+    if(!targetFile)return this.failSave("No active Obsidian workspace file is attached to this view.",reportFailure);
+    if(!frame)return this.failSave("The Offidia iframe is missing; reopen the workspace before saving.",reportFailure);
+    if(!targetPath)return this.failSave("The active workspace has no vault file path.",reportFailure);
+    if(this.switchingFile)return this.failSave("A workspace switch is still in progress. Retry after the new workspace appears.",reportFailure);
+    if(targetPath!==this.frameFilePath)return this.failSave("The active vault file and iframe file do not match. Save was refused to avoid writing to the wrong workspace.",reportFailure);
     this.snapshottingForSave=true;
     try {
       const payload=await this.captureSnapshotPayload(frame,generation,2500);
@@ -399,6 +451,9 @@ class OffidiaView extends TextFileView {
       }
       if(current!==next)await this.app.vault.modify(targetFile,next);
       this.persistedDataByPath.set(targetPath,next);
+      this.lastSaveResult="saved";
+      this.lastSaveError="";
+      this.lastSavedPath=targetPath;
       if(this.file?.path===targetPath && this.frame===frame) {
         this.data=next;
         this.clearError();
@@ -406,10 +461,7 @@ class OffidiaView extends TextFileView {
       this.postToFrame("save-complete",{revision:this.lastSnapshotRevision});
       return true;
     } catch(error) {
-      const message=errorMessage(error);
-      this.postToFrame("save-failed",{message});
-      if(reportFailure)new Notice("Offidia could not save to the Obsidian vault: "+message,10000);
-      return false;
+      return this.failSave(errorMessage(error),reportFailure);
     } finally {
       this.snapshottingForSave=false;
     }
@@ -445,7 +497,18 @@ class OffidiaView extends TextFileView {
     }
     this.persistedDataByPath.set(path,content);
     this.data=content;
+    this.lastSaveResult="saved before switching workspaces";
+    this.lastSaveError="";
+    this.lastSavedPath=path;
     this.postToFrame("save-complete",{revision});
+  }
+
+  private failSave(message:string,reportFailure:boolean):false {
+    this.lastSaveResult="failed";
+    this.lastSaveError=message;
+    this.postToFrame("save-failed",{message});
+    if(reportFailure)new Notice("Offidia could not save to the Obsidian vault: "+message,10000);
+    return false;
   }
 
   private async createRecoveryCopy(source:TFile,content:string):Promise<string> {

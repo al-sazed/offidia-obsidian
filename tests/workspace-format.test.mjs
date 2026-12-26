@@ -312,11 +312,39 @@ test("external changes are not overwritten by autosave; a recovery workspace is 
 test("Offidia status bar reports Obsidian vault save state and Ctrl+S bypasses browser download", () => {
   const bridge = readFileSync(new URL("../src/obsidian-host-bridge.js", import.meta.url), "utf8");
   const build = readFileSync(new URL("../build.mjs", import.meta.url), "utf8");
-  assert.ok(bridge.includes('status: () => ({state:hostSaveState,error:hostSaveError})'));
+  assert.ok(bridge.includes('status: () => ({state:hostSaveState,error:hostSaveError,connected:hostConnected,pluginVersion})'));
+  assert.ok(bridge.includes('else if (host.state === "error")'));
   assert.ok(bridge.includes('hostSaveState=dirty()?"saving":"saved"'));
   assert.ok(build.includes("Saved in Obsidian vault"));
   assert.ok(build.includes("window.offidiaObsidianHost.save(); else saveNow();"));
   assert.ok(build.includes("window.offidiaObsidianHost.save(); return"));
+});
+
+test("the iframe must handshake with the Obsidian plugin before the editor claims to be connected", () => {
+  const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
+  const bridge = readFileSync(new URL("../src/obsidian-host-bridge.js", import.meta.url), "utf8");
+  const build = readFileSync(new URL("../build.mjs", import.meta.url), "utf8");
+  assert.ok(main.includes('this.postToFrame("host-connected",{pluginVersion:PLUGIN_VERSION'));
+  assert.ok(main.includes("getSaveDiagnostics():string"));
+  assert.ok(main.includes('id:"save-bridge-diagnostics"'));
+  assert.ok(bridge.includes('case "host-connected"'));
+  assert.ok(bridge.includes("connected:hostConnected"));
+  assert.ok(bridge.includes('hostSaveState="connecting"'));
+  assert.ok(build.includes("Waiting for Obsidian host"));
+});
+
+test("the Obsidian build disables Offidia File System Access detection at source level", () => {
+  const build = readFileSync(new URL("../build.mjs", import.meta.url), "utf8");
+  assert.ok(build.includes("const hasFsa = false // Obsidian owns the file save lifecycle."));
+  assert.ok(build.includes("Could not locate Offidia File System Access detection."));
+});
+
+test("save precondition failures are visible and available in host diagnostics", () => {
+  const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
+  assert.ok(main.includes('if(!targetFile)return this.failSave("No active Obsidian workspace file is attached to this view."'));
+  assert.ok(main.includes('if(targetPath!==this.frameFilePath)return this.failSave("The active vault file and iframe file do not match.'));
+  assert.ok(main.includes("private failSave(message:string,reportFailure:boolean):false"));
+  assert.ok(main.includes('this.lastSaveResult="failed"'));
 });
 
 test("only non-secret Offidia interface preferences are persisted", () => {
