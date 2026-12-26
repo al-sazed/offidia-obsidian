@@ -69,6 +69,7 @@ class OffidiaView extends TextFileView {
     this.createFrame();
   }
   async onClose():Promise<void>{
+    if(this.frame)await this.save();
     window.removeEventListener("message",this.onWindowMessage);
     this.themeObserver?.disconnect();this.themeObserver=null;
     this.frame?.remove();this.frame=null;this.root?.remove();this.root=null;
