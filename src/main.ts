@@ -58,7 +58,13 @@ export default class OffidiaPlugin extends Plugin {
         name = base + " copy " + index++;
         targetPath = folder + name + suffix;
       }
-      const target = await this.app.vault.create(targetPath, view.getViewData());
+      const parsed = parseWorkspace(view.getViewData(), base, source.path);
+      parsed.document.docId = "obsidian-" + crypto.randomUUID().replace(/-/g, "");
+      parsed.document.modified = new Date().toISOString();
+      const copiedData = markdown
+        ? serializeMarkdownWorkspace(parsed.document, parsed.plugins, parsed.engineVersion)
+        : serializeWorkspace(parsed.document, parsed.plugins, parsed.engineVersion);
+      const target = await this.app.vault.create(targetPath, copiedData);
       await view.leaf.setViewState({ type: VIEW_TYPE_OFFIDIA, state: { file: target.path } });
       new Notice("Workspace copy created: " + target.path);
     } catch (error) {
