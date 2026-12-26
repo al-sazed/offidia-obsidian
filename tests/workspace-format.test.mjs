@@ -79,8 +79,8 @@ test("Markdown workspace is a normal Markdown file with a round-trippable hidden
   const plugins = [{ text: '{"manifest":{"id":"preserved"}}', off: false }];
   const markdown = serializeMarkdownWorkspace(document, plugins, "1.4.1");
 
-  assert.match(markdown, /^---\\r?\\noffidia-workspace: true/m);
-  assert.match(markdown, /tags:\\n  - offidia/);
+  assert.match(markdown, /^---\r?\noffidia-workspace: true/m);
+  assert.match(markdown, /tags:\n  - offidia/);
   assert.match(markdown, /## Pages/);
   assert.match(markdown, /Nested research/);
   assert.match(markdown, /<!-- OFFIDIA-WORKSPACE-DATA:V1/);
@@ -92,7 +92,7 @@ test("Markdown workspace is a normal Markdown file with a round-trippable hidden
 });
 
 test("Markdown workspace parser refuses missing or corrupted hidden payload", () => {
-  const missing = "---\\noffidia-workspace: true\\n---\\n\\nNo payload.";
+  const missing = "---\noffidia-workspace: true\n---\n\nNo payload.";
   assert.throws(() => parseWorkspace(missing, "Broken", "Broken.offidia.md"), /not valid JSON|payload is missing|supported Offidia/);
   const corrupt = [
     "---",
@@ -101,7 +101,7 @@ test("Markdown workspace parser refuses missing or corrupted hidden payload", ()
     "<!-- OFFIDIA-WORKSPACE-DATA:V1",
     "%%%not-base64%%%",
     "-->"
-  ].join("\\n");
+  ].join("\n");
   assert.throws(() => parseWorkspace(corrupt, "Broken", "Broken.offidia.md"), /not valid Base64 UTF-8/);
 });
 
