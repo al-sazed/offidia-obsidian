@@ -43,7 +43,7 @@ The database and navigation feature count is not the main gap: Offidia already i
 | Per-page independent files | All pages, rows, relations, templates and assets live in one Offidia document. | Deferred. A true multi-file model needs atomic hierarchy changes, ID mapping, relation updates, deletion/restore, asset ownership, and conflict resolution. |
 | Real-time co-editing, user presence and granular permissions | The plugin is local-first and stores one workspace in one vault file. | Out of scope for this architecture. These require a collaboration service, identity/permission model and conflict-safe concurrent writes; pretending otherwise would be misleading. |
 | Notion AI and cross-app AI search | No equivalent cloud AI subsystem is part of Offidia's pinned upstream editor. | Not being added. AI decoration or an unrequested assistant layer would not improve the core editor. |
-| Very large workspaces/assets | Obsidia stores the serialized document in a Markdown text file. | Dedicated memory, save-latency and large-asset tests are still needed before promising the same scale as standalone Offidia. |
+| Very large workspaces/assets | The plugin stores the serialized document in a Markdown text file. | Dedicated memory, save-latency and large-asset tests are still needed before promising the same scale as standalone Offidia. |
 
 ## Engineering priorities
 
