@@ -1,5 +1,6 @@
 import { Notice, Plugin, TextFileView, WorkspaceLeaf, TFile } from "obsidian";
 import OFFIDIA_ENGINE from "../.build/offidia.html";
+import { normalizeOffidiaPreferences } from "./preferences";
 import { createBlankDocument, obsidianBlockIdForPage, parseWorkspace, serializeMarkdownWorkspace, serializeWorkspace, type OffidiaPluginBlock, type WorkspacePayload } from "./workspace-format";
 
 const VIEW_TYPE_OFFIDIA = "offidia-workspace";
@@ -8,8 +9,21 @@ const PROTOCOL = 1;
 interface HostMessage { channel: string; protocol: number; type: string; payload?: Record<string, unknown>; }
 
 export default class OffidiaPlugin extends Plugin {
+  private offidiaPreferences: Record<string, string> = {};
+  private preferencesSaveTimer: number | null = null;
+
   async onload(): Promise<void> {
-    this.registerView(VIEW_TYPE_OFFIDIA, (leaf: WorkspaceLeaf) => new OffidiaView(leaf, () => this.createWorkspace(), (view) => this.duplicateWorkspace(view)));
+    const saved = await this.loadData();
+    if (saved && typeof saved === "object" && !Array.isArray(saved)) {
+      this.offidiaPreferences = normalizeOffidiaPreferences((saved as Record<string, unknown>).preferences);
+    }
+    this.registerView(VIEW_TYPE_OFFIDIA, (leaf: WorkspaceLeaf) => new OffidiaView(
+      leaf,
+      () => this.createWorkspace(),
+      (view) => this.duplicateWorkspace(view),
+      () => ({ ...this.offidiaPreferences }),
+      (value) => this.persistOffidiaPreferences(value)
+    ));
     this.registerExtensions(["offidia"], VIEW_TYPE_OFFIDIA);
     this.registerEvent(this.app.workspace.on("file-open", (file) => {
       if (file) void this.routeMarkdownWorkspace(file);
@@ -47,6 +61,25 @@ export default class OffidiaPlugin extends Plugin {
       return true;
     }});
   }
+  private persistOffidiaPreferences(value: unknown): void {
+    const next = normalizeOffidiaPreferences(value);
+    if (JSON.stringify(next) === JSON.stringify(this.offidiaPreferences)) return;
+    this.offidiaPreferences = next;
+    if (this.preferencesSaveTimer !== null) window.clearTimeout(this.preferencesSaveTimer);
+    this.preferencesSaveTimer = window.setTimeout(() => {
+      this.preferencesSaveTimer = null;
+      void this.saveData({ version: 1, preferences: this.offidiaPreferences });
+    }, 250);
+  }
+
+  onunload(): void {
+    if (this.preferencesSaveTimer !== null) {
+      window.clearTimeout(this.preferencesSaveTimer);
+      this.preferencesSaveTimer = null;
+      void this.saveData({ version: 1, preferences: this.offidiaPreferences });
+    }
+  }
+
   private readonly routingMarkdown = new WeakSet<WorkspaceLeaf>();
   private async duplicateWorkspace(view: OffidiaView): Promise<void> {
     const source = view.file;
@@ -179,6 +212,7 @@ class OffidiaView extends TextFileView {
         this.openPendingPage();
         this.postToFrame("snapshot");
         break;
+      case "preferences-changed": this.persistPreferences(message.payload?.preferences); break;
       case "changed": if(!this.loading)this.postToFrame("snapshot"); break;
       case "state": {
         const requestId = stringValue(message.payload?.requestId, "");
@@ -193,7 +227,21 @@ class OffidiaView extends TextFileView {
   };
   private readonly createWorkspaceAction: () => void;
   private readonly duplicateWorkspaceAction: (view: OffidiaView) => void;
-  constructor(leaf:WorkspaceLeaf,createWorkspaceAction:()=>void,duplicateWorkspaceAction:(view:OffidiaView)=>void){super(leaf);this.createWorkspaceAction=createWorkspaceAction;this.duplicateWorkspaceAction=duplicateWorkspaceAction;}
+  private readonly getPreferences: () => Record<string, string>;
+  private readonly persistPreferences: (value: unknown) => void;
+  constructor(
+    leaf: WorkspaceLeaf,
+    createWorkspaceAction: () => void,
+    duplicateWorkspaceAction: (view: OffidiaView) => void,
+    getPreferences: () => Record<string, string>,
+    persistPreferences: (value: unknown) => void
+  ) {
+    super(leaf);
+    this.createWorkspaceAction = createWorkspaceAction;
+    this.duplicateWorkspaceAction = duplicateWorkspaceAction;
+    this.getPreferences = getPreferences;
+    this.persistPreferences = persistPreferences;
+  }
   getViewType():string{return VIEW_TYPE_OFFIDIA;}
   getDisplayText():string{return this.file?this.file.basename.replace(/\.offidia$/i,""):"Offidia";}
   getIcon():string{return "layout-dashboard";}
@@ -299,7 +347,7 @@ class OffidiaView extends TextFileView {
       const workspace=parseWorkspace(this.data,title,stableId);
       this.engineVersion=workspace.engineVersion??this.engineVersion;
       this.currentPageId=typeof workspace.document.home === "string" ? workspace.document.home : "";
-      this.loading=true;this.postToFrame("load",{document:workspace.document,plugins:workspace.plugins});
+      this.loading=true;this.postToFrame("load",{document:workspace.document,plugins:workspace.plugins,preferences:this.getPreferences()});
     }catch(error){this.loading=false;this.showError(errorMessage(error));}
   }
   private acceptSnapshot(payload:Record<string,unknown>|undefined):boolean{
@@ -313,6 +361,7 @@ class OffidiaView extends TextFileView {
       const plugins=normalizePluginPayload(payload.plugins);
       const engineVersion=stringValue(payload.engineVersion,this.engineVersion);
       this.currentPageId=stringValue(payload.pageId,stringValue((document as WorkspacePayload["document"]).home,""));
+      this.persistPreferences(payload.preferences);
       const next = this.file?.extension === "md"
         ? serializeMarkdownWorkspace(document as WorkspacePayload["document"], plugins, engineVersion)
         : serializeWorkspace(document as WorkspacePayload["document"], plugins, engineVersion);
