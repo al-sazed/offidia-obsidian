@@ -62,7 +62,7 @@ export default class OffidiaPlugin extends Plugin {
     if (!marked) {
       try {
         const source = await this.app.vault.cachedRead(file);
-        const header = /^---\\r?\\n([\\s\\S]*?)\\r?\\n---(?:\\r?\\n|$)/.exec(source);
+        const header = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(source);
         marked = !!header && /^offidia-workspace:\\s*(?:true|1|yes)\\s*$/im.test(header[1]);
       } catch {
         return;
@@ -118,7 +118,7 @@ class OffidiaView extends TextFileView {
   private readonly createWorkspaceAction: () => void;
   constructor(leaf:WorkspaceLeaf,createWorkspaceAction:()=>void){super(leaf);this.createWorkspaceAction=createWorkspaceAction;}
   getViewType():string{return VIEW_TYPE_OFFIDIA;}
-  getDisplayText():string{return this.file?this.file.basename.replace(/\\.offidia$/i,""):"Offidia";}
+  getDisplayText():string{return this.file?this.file.basename.replace(/\.offidia$/i,""):"Offidia";}
   getIcon():string{return "layout-dashboard";}
   async onOpen():Promise<void>{
     this.contentEl.empty();this.contentEl.addClass("offidia-view-container");
@@ -190,7 +190,7 @@ class OffidiaView extends TextFileView {
   private syncTheme():void{const theme=this.getObsidianTheme();if(this.frame)this.frame.style.colorScheme=theme;this.postToFrame("set-theme",{theme});}
   private loadIntoFrame():void{
     try{
-      const title=(this.file?.basename??"Untitled").replace(/\\.offidia$/i,""), stableId=this.file?.path??title;
+      const title=(this.file?.basename??"Untitled").replace(/\.offidia$/i,""), stableId=this.file?.path??title;
       const workspace=parseWorkspace(this.data,title,stableId);
       this.engineVersion=workspace.engineVersion??this.engineVersion;
       this.loading=true;this.postToFrame("load",{document:workspace.document,plugins:workspace.plugins});
@@ -206,7 +206,9 @@ class OffidiaView extends TextFileView {
       if(!document||typeof document!=="object")throw new Error("The Offidia engine returned an invalid document snapshot.");
       const plugins=normalizePluginPayload(payload.plugins);
       const engineVersion=stringValue(payload.engineVersion,this.engineVersion);
-      const next=this.file?.extension==="md"\n        ? serializeMarkdownWorkspace(document as WorkspacePayload["document"],plugins,engineVersion)\n        : serializeWorkspace(document as WorkspacePayload["document"],plugins,engineVersion);
+      const next = this.file?.extension === "md"
+        ? serializeMarkdownWorkspace(document as WorkspacePayload["document"], plugins, engineVersion)
+        : serializeWorkspace(document as WorkspacePayload["document"], plugins, engineVersion);
       if(next!==this.data){this.data=next;if(!this.snapshottingForSave)this.requestSave();}
       this.clearError();
     }catch(error){this.showError(errorMessage(error));}
