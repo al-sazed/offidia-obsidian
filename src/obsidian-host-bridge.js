@@ -13,7 +13,21 @@
     finally{hydrating=false;}
     post("loaded",{engineVersion:APP_VERSION});
   };
-  window.offidiaObsidianHost = Object.freeze({ requestSave: () => post("changed") });
+  window.offidiaObsidianHost = Object.freeze({
+    requestSave: () => post("changed"),
+    save: () => post("save-now")
+  });
+
+  // Catch Save inside the iframe before Offidia's standalone HTML save handler
+  // can open the browser file picker or download an HTML copy.
+  window.addEventListener("keydown", event => {
+    const modifier = event.ctrlKey || event.metaKey;
+    if (!modifier || event.altKey || event.shiftKey || String(event.key).toLowerCase() !== "s") return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+    post("save-now");
+  }, true);
   const createPage = async (parentId) => {
     try {
       if (S.mode !== "edit") await enterEdit();
