@@ -19,8 +19,8 @@ This is deliberate. Turning every Offidia subpage into a separate Markdown file 
 ## Navigation and linking roadmap
 
 1. Internal links within one workspace use Offidia's stable page IDs and its own router.
-2. Cross-workspace links should carry both the workspace file path (or stable vault-relative identifier) and the target page ID. The Obsidian host resolves the file, opens the correct Offidia view, and sends a page-navigation message to its iframe.
-3. A future Obsidian-facing link adapter can provide native backlinks and graph integration. It must index references without making a duplicate editable Markdown copy the source of truth.
+2. **Implemented:** use Obsidian block links such as `[[Research.offidia.md#^offidia-p-123]]`. The Markdown page index supplies stable block anchors; the host preserves Obsidian's ephemeral subpath while routing the file to the Offidia view, then navigates to the matching internal page ID.
+3. **Current boundary:** Obsidian backlinks and graph edges resolve to the workspace file. Individual Offidia pages are block targets inside that file, not independent graph nodes. A per-page graph requires a read-only index or an explicit multi-file synchronization model.
 4. Optional Markdown export or read-only page mirrors may be added later, but must be explicit and define conflict and synchronization behaviour first.
 
 ## Why not create one Obsidian file per Offidia page now?
