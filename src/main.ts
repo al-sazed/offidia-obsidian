@@ -1,6 +1,6 @@
 import { Notice, Plugin, TextFileView, WorkspaceLeaf, TFile } from "obsidian";
 import OFFIDIA_ENGINE from "../.build/offidia.html";
-import { createBlankDocument, parseWorkspace, serializeMarkdownWorkspace, serializeWorkspace, type OffidiaPluginBlock, type WorkspacePayload } from "./workspace-format";
+import { createBlankDocument, obsidianBlockIdForPage, parseWorkspace, serializeMarkdownWorkspace, serializeWorkspace, type OffidiaPluginBlock, type WorkspacePayload } from "./workspace-format";
 
 const VIEW_TYPE_OFFIDIA = "offidia-workspace";
 const CHANNEL = "offidia-obsidian";
@@ -40,13 +40,19 @@ export default class OffidiaPlugin extends Plugin {
     this.addCommand({ id:"save-workspace", name:"Save active workspace", checkCallback:(checking)=>{
       const view=this.app.workspace.getActiveViewOfType(OffidiaView); if(!view)return false; if(!checking)void view.save(); return true;
     }});
+    this.addCommand({ id:"copy-current-page-link", name:"Copy link to current Offidia page", checkCallback:(checking)=>{
+      const view=this.app.workspace.getActiveViewOfType(OffidiaView);
+      if(!view || view.file?.extension!=="md") return false;
+      if(!checking) void view.copyCurrentPageLink();
+      return true;
+    }});
   }
   private readonly routingMarkdown = new WeakSet<WorkspaceLeaf>();
   private async duplicateWorkspace(view: OffidiaView): Promise<void> {
     const source = view.file;
     if (!source) return;
     try {
-      await view.save();
+      if (!await view.saveAndConfirmSnapshot()) return;
       const markdown = source.extension === "md";
       const suffix = markdown ? ".offidia.md" : ".offidia";
       const base = markdown ? source.basename.replace(/\.offidia$/i, "") : source.basename;
@@ -77,7 +83,7 @@ export default class OffidiaPlugin extends Plugin {
     const sourceFile = view.file;
     if (!sourceFile || sourceFile.extension !== "offidia") return;
     try {
-      await view.save();
+      if (!await view.saveAndConfirmSnapshot()) return;
       const parsed = parseWorkspace(view.getViewData(), sourceFile.basename, sourceFile.path);
       const targetPath = sourceFile.path.replace(/\.offidia$/i, ".offidia.md");
       if (this.app.vault.getAbstractFileByPath(targetPath)) {
@@ -133,7 +139,8 @@ export default class OffidiaPlugin extends Plugin {
       if (this.routingMarkdown.has(leaf)) continue;
       this.routingMarkdown.add(leaf);
       try {
-        await leaf.setViewState({ type: VIEW_TYPE_OFFIDIA, state: { file: file.path } });
+        const ephemeralState = leaf.view.getEphemeralState();
+        await leaf.setViewState({ type: VIEW_TYPE_OFFIDIA, state: { file: file.path } }, ephemeralState);
       } catch (error) {
         new Notice("Could not open Offidia Markdown workspace: " + errorMessage(error));
       } finally {
@@ -151,7 +158,10 @@ class OffidiaView extends TextFileView {
   private initialSavePending=false;
   private loading=false;
   private themeObserver: MutationObserver | null = null;
-  private readonly snapshotWaiters = new Set<() => void>();
+  private readonly snapshotWaiters = new Set<(success: boolean) => void>();
+  private currentPageId = "";
+  private pendingPageBlockId = "";
+  private ephemeralState: Record<string, unknown> = {};
   private snapshottingForSave = false;
   private readonly onWindowMessage=(event:MessageEvent<HostMessage>):void=>{
     if(!this.frame||event.source!==this.frame.contentWindow)return;
@@ -164,13 +174,15 @@ class OffidiaView extends TextFileView {
       case "loaded":
         this.engineVersion=stringValue(message.payload?.engineVersion,this.engineVersion);
         this.loading=false;
-        if(this.initialSavePending){this.initialSavePending=false;this.postToFrame("snapshot");}
+        if(this.initialSavePending)this.initialSavePending=false;
+        this.openPendingPage();
+        this.postToFrame("snapshot");
         break;
       case "changed": if(!this.loading)this.postToFrame("snapshot"); break;
-      case "state": this.acceptSnapshot(message.payload); this.resolveSnapshotWaiters(); break;
+      case "state": this.resolveSnapshotWaiters(this.acceptSnapshot(message.payload)); break;
       case "save-now": void this.save(); break;
       case "save-as": this.duplicateWorkspaceAction(this); break;
-      case "error": this.loading=false;this.showError(stringValue(message.payload?.message,"The Offidia engine reported an error."));break;
+      case "error": this.loading=false;this.showError(stringValue(message.payload?.message,"The Offidia engine reported an error."));this.resolveSnapshotWaiters(false);break;
     }
   };
   private readonly createWorkspaceAction: () => void;
@@ -179,6 +191,19 @@ class OffidiaView extends TextFileView {
   getViewType():string{return VIEW_TYPE_OFFIDIA;}
   getDisplayText():string{return this.file?this.file.basename.replace(/\.offidia$/i,""):"Offidia";}
   getIcon():string{return "layout-dashboard";}
+  override getEphemeralState(): Record<string, unknown> {
+    return { ...super.getEphemeralState(), ...this.ephemeralState };
+  }
+  override setEphemeralState(state: unknown): void {
+    super.setEphemeralState(state);
+    this.ephemeralState = typeof state === "object" && state !== null && !Array.isArray(state)
+      ? { ...(state as Record<string, unknown>) }
+      : {};
+    const subpath = typeof this.ephemeralState.subpath === "string" ? this.ephemeralState.subpath : "";
+    const match = /^#?\\^(.+)$/.exec(subpath);
+    this.pendingPageBlockId = match ? match[1] : "";
+    this.openPendingPage();
+  }
   async onOpen():Promise<void>{
     this.contentEl.empty();this.contentEl.addClass("offidia-view-container");
     this.root=this.contentEl.createDiv({cls:"offidia-view-root"});
@@ -202,34 +227,48 @@ class OffidiaView extends TextFileView {
   requestSnapshot():void{this.postToFrame("snapshot");}
 
   async save(clear?: boolean): Promise<void> {
+    await this.saveFreshSnapshot(clear);
+  }
+
+  async saveAndConfirmSnapshot(): Promise<boolean> {
+    return this.saveFreshSnapshot();
+  }
+
+  private async saveFreshSnapshot(clear?: boolean): Promise<boolean> {
     this.snapshottingForSave = true;
+    let captured = false;
     try {
-      await this.captureSnapshot();
+      captured = await this.captureSnapshot();
     } finally {
       this.snapshottingForSave = false;
     }
+    if (!captured) {
+      this.showError("Obsidia could not confirm the latest editor snapshot. The vault file was left unchanged to avoid overwriting it with stale content.");
+      return false;
+    }
     await super.save(clear);
+    return true;
   }
 
-  private captureSnapshot(timeoutMs = 900): Promise<void> {
-    if (!this.frame?.contentWindow) return Promise.resolve();
+  private captureSnapshot(timeoutMs = 1600): Promise<boolean> {
+    if (!this.frame?.contentWindow || this.loading) return Promise.resolve(false);
     return new Promise((resolve) => {
       let settled = false;
-      const finish = () => {
+      const finish = (success: boolean) => {
         if (settled) return;
         settled = true;
         window.clearTimeout(timer);
         this.snapshotWaiters.delete(finish);
-        resolve();
+        resolve(success);
       };
-      const timer = window.setTimeout(finish, timeoutMs);
+      const timer = window.setTimeout(() => finish(false), timeoutMs);
       this.snapshotWaiters.add(finish);
       this.postToFrame("snapshot");
     });
   }
 
-  private resolveSnapshotWaiters(): void {
-    for (const finish of [...this.snapshotWaiters]) finish();
+  private resolveSnapshotWaiters(success: boolean): void {
+    for (const finish of [...this.snapshotWaiters]) finish(success);
   }
   toggleMode():void{this.postToFrame("toggle-mode");}
   createSubpage():void{this.postToFrame("create-subpage");}
@@ -252,25 +291,66 @@ class OffidiaView extends TextFileView {
       const title=(this.file?.basename??"Untitled").replace(/\.offidia$/i,""), stableId=this.file?.path??title;
       const workspace=parseWorkspace(this.data,title,stableId);
       this.engineVersion=workspace.engineVersion??this.engineVersion;
+      this.currentPageId=workspace.document.home || "";
       this.loading=true;this.postToFrame("load",{document:workspace.document,plugins:workspace.plugins});
     }catch(error){this.loading=false;this.showError(errorMessage(error));}
   }
-  private acceptSnapshot(payload:Record<string,unknown>|undefined):void{
-    if(!payload||this.loading)return;
+  private acceptSnapshot(payload:Record<string,unknown>|undefined):boolean{
+    if(!payload||this.loading)return false;
     if(payload.encrypted===true){
-      this.showError("Offidia encryption is not yet integrated with Obsidian storage. Saving is paused to prevent plaintext from replacing an encrypted workspace.");return;
+      this.showError("Offidia encryption is not yet integrated with Obsidian storage. Saving is paused to prevent plaintext from replacing an encrypted workspace.");return false;
     }
     try{
       const document=payload.document;
-      if(!document||typeof document!=="object")throw new Error("The Offidia engine returned an invalid document snapshot.");
+      if(!document||typeof document!=="object"||!Array.isArray((document as WorkspacePayload["document"]).pages))throw new Error("The Offidia engine returned an invalid document snapshot.");
       const plugins=normalizePluginPayload(payload.plugins);
       const engineVersion=stringValue(payload.engineVersion,this.engineVersion);
+      this.currentPageId=stringValue(payload.pageId,stringValue((document as WorkspacePayload["document"]).home,""));
       const next = this.file?.extension === "md"
         ? serializeMarkdownWorkspace(document as WorkspacePayload["document"], plugins, engineVersion)
         : serializeWorkspace(document as WorkspacePayload["document"], plugins, engineVersion);
       if(next!==this.data){this.data=next;if(!this.snapshottingForSave)this.requestSave();}
       this.clearError();
-    }catch(error){this.showError(errorMessage(error));}
+      return true;
+    }catch(error){this.showError(errorMessage(error));return false;}
+  }
+  private openPendingPage(): void {
+    if (!this.pendingPageBlockId || this.loading || !this.frame?.contentWindow) return;
+    try {
+      const title=(this.file?.basename??"Untitled").replace(/\\.offidia$/i,""), stableId=this.file?.path??title;
+      const workspace=parseWorkspace(this.data,title,stableId);
+      const page=workspace.document.pages.find((entry) => {
+        if (typeof entry !== "object" || entry === null) return false;
+        const id=(entry as Record<string,unknown>).id;
+        return typeof id === "string" && obsidianBlockIdForPage(id) === this.pendingPageBlockId;
+      }) as Record<string,unknown> | undefined;
+      this.pendingPageBlockId = "";
+      if (page && typeof page.id === "string") {
+        this.postToFrame("open-page",{pageId:page.id});
+      }
+    } catch (error) {
+      this.pendingPageBlockId = "";
+      this.showError(errorMessage(error));
+    }
+  }
+  async copyCurrentPageLink(): Promise<void> {
+    if (!this.file || this.file.extension !== "md") return;
+    if (!await this.captureSnapshot()) {
+      new Notice("Offidia could not confirm the current page. No link was copied.");
+      return;
+    }
+    if (!this.currentPageId) {
+      new Notice("Offidia has not reported the current page yet.");
+      return;
+    }
+    const subpath = "#^" + obsidianBlockIdForPage(this.currentPageId);
+    const link = this.app.fileManager.generateMarkdownLink(this.file, this.file.path, subpath);
+    try {
+      await navigator.clipboard.writeText(link);
+      new Notice("Copied link to the current Offidia page.");
+    } catch (error) {
+      new Notice("Could not copy the Offidia page link: " + errorMessage(error));
+    }
   }
   private postToFrame(type:string,payload:Record<string,unknown>={}):void{
     this.frame?.contentWindow?.postMessage({channel:CHANNEL,protocol:PROTOCOL,type,payload},"*");
