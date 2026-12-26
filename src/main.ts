@@ -338,8 +338,8 @@ class OffidiaView extends TextFileView {
     frame.style.colorScheme=theme;
     const encodedPreferences = JSON.stringify(this.getPreferences())
       .replace(/</g, "\\u003c")
-      .replace(/\\u2028/g, "\\u2028")
-      .replace(/\\u2029/g, "\\u2029");
+      .replace(/\u2028/g, "\\u2028")
+      .replace(/\u2029/g, "\\u2029")
     frame.srcdoc=OFFIDIA_ENGINE
       .replace("__OFFIDIA_THEME__",theme)
       .replace("__OFFIDIA_PREFERENCES__",encodedPreferences);
@@ -379,7 +379,7 @@ class OffidiaView extends TextFileView {
   private openPendingPage(): void {
     if (!this.pendingPageBlockId || this.loading || !this.frame?.contentWindow) return;
     try {
-      const title=(this.file?.basename??"Untitled").replace(/\\.offidia$/i,""), stableId=this.file?.path??title;
+      const title=(this.file?.basename??"Untitled").replace(/\.offidia$/i,""), stableId=this.file?.path??title;
       const workspace=parseWorkspace(this.data,title,stableId);
       const page=workspace.document.pages.find((entry) => {
         if (typeof entry !== "object" || entry === null) return false;
