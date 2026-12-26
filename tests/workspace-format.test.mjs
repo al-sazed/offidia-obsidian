@@ -122,3 +122,12 @@ test("iframe Ctrl+S is captured and delegated to Obsidian host", () => {
   assert.ok(main.includes('case "save-now": void this.save(); break;'));
   assert.ok(main.includes("await super.save(clear)"));
 });
+
+
+test("legacy conversion is available and preserves the original file", () => {
+  const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
+  assert.ok(main.includes('id:"convert-legacy-workspace"'));
+  assert.ok(main.includes('sourceFile.path.replace(/\\.offidia$/i, ".offidia.md")'));
+  assert.ok(main.includes('const target = await this.app.vault.create(targetPath, content)'));
+  assert.ok(main.includes('original .offidia file was kept as a backup'));
+});
