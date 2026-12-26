@@ -52,6 +52,13 @@ if (!connectCode.includes(saveAsHook)) fail("Could not locate the expected Offid
 connectCode = connectCode.replace(saveAsHook, saveAsHook + "\n  if (window.offidiaObsidianHost) { window.offidiaObsidianHost.requestSave(); toast(tt('Saved in the Obsidian workspace')); return true }");
 fs.writeFileSync(connectPath, connectCode);
 
+const linkPath = path.join(work, "src", "js", "import-html-blocks.js");
+let linkCode = fs.readFileSync(linkPath, "utf8");
+const pageLinkAnchor = "  const a =e.target.closest && e.target.closest('a[href]')\n  if (a && !a.classList.contains('plink') && a.closest('.txt')) {";
+if (!linkCode.includes(pageLinkAnchor)) fail("Could not locate Offidia internal page-block click handler.");
+linkCode = linkCode.replace(pageLinkAnchor, "  const a =e.target.closest && e.target.closest('a[href]')\n  if (a && a.classList.contains('plink')) { e.preventDefault(); followLink(a.getAttribute('href') || ''); return }\n  if (a && !a.classList.contains('plink') && a.closest('.txt')) {");
+fs.writeFileSync(linkPath, linkCode);
+
 const result = spawnSync(process.execPath, ["tools/build.mjs", "--reset-doc", "--out", htmlPath], { cwd: work, stdio: "inherit" });
 if (result.status !== 0) fail("The upstream Offidia build failed.");
 
