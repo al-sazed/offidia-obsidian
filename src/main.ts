@@ -17,7 +17,7 @@ export default class OffidiaPlugin extends Plugin {
       const view=this.app.workspace.getActiveViewOfType(OffidiaView); if(!view)return false; if(!checking)view.toggleMode(); return true;
     }});
     this.addCommand({ id:"save-workspace", name:"Save active workspace", checkCallback:(checking)=>{
-      const view=this.app.workspace.getActiveViewOfType(OffidiaView); if(!view)return false; if(!checking)view.save(); return true;
+      const view=this.app.workspace.getActiveViewOfType(OffidiaView); if(!view)return false; if(!checking)view.requestSnapshot(); return true;
     }});
   }
   private async createWorkspace(): Promise<void> {
