@@ -167,8 +167,15 @@ function decodeBase64Utf8(value: string): string {
 }
 
 export function obsidianBlockIdForPage(pageId: string): string {
-  const safeId = pageId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64) || "page";
-  return "offidia-" + safeId;
+  if (/^[A-Za-z0-9-]{1,56}$/.test(pageId)) return "offidia-" + pageId;
+
+  // Obsidian block IDs are restricted to Latin letters, digits and dashes.
+  // Hash unusual/long imported IDs rather than stripping characters and risking collisions.
+  let hash = 14695981039346656037n;
+  for (const byte of new TextEncoder().encode(pageId)) {
+    hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 1099511628211n);
+  }
+  return "offidia-" + hash.toString(36);
 }
 
 function markdownPageIndex(document: OffidiaDocument): string {
