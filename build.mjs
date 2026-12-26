@@ -45,6 +45,13 @@ if (!saveCode.includes(saveHook)) fail("Could not locate the expected Offidia sa
 saveCode = saveCode.replace(saveHook, saveHook + "\n  if (window.offidiaObsidianHost) { window.offidiaObsidianHost.requestSave(); return }");
 fs.writeFileSync(savePath, saveCode);
 
+const editPath = path.join(work, "src", "js", "app-mode-save.js");
+let editCode = fs.readFileSync(editPath, "utf8");
+const editHook = "async function enterEdit() {";
+if (!editCode.includes(editHook)) fail("Could not locate the expected Offidia edit-mode hook.");
+editCode = editCode.replace(editHook, editHook + "\n  if (window.offidiaObsidianHost) { setMode('edit'); return }");
+fs.writeFileSync(editPath, editCode);
+
 const connectPath = path.join(work, "src", "js", "sync-connect.js");
 let connectCode = fs.readFileSync(connectPath, "utf8");
 const saveAsHook = "async function saveAsNewFile() {";
