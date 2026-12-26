@@ -177,5 +177,17 @@ test("saving is refused when the iframe does not confirm a fresh snapshot", () =
   assert.ok(main.includes("private captureSnapshot(timeoutMs = 1600): Promise<boolean>"));
   assert.ok(main.includes("if (!captured)"));
   assert.ok(main.includes("The vault file was left unchanged"));
-  assert.ok(main.includes("this.resolveSnapshotWaiters(false)"));
+  assert.ok(main.includes("this.resolveSnapshotWaiter(requestId,false)"));
+});
+
+
+test("save acknowledgements are correlated to the exact snapshot request", () => {
+  const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
+  const bridge = readFileSync(new URL("../src/obsidian-host-bridge.js", import.meta.url), "utf8");
+  assert.ok(main.includes('const requestId = "snapshot-" + (++this.snapshotSequence)'));
+  assert.ok(main.includes('this.postToFrame("snapshot", { requestId })'));
+  assert.ok(main.includes("this.snapshotWaiters.set(requestId, finish)"));
+  assert.ok(main.includes("this.snapshotWaiters.get(requestId)?.(success)"));
+  assert.ok(bridge.includes("sendSnapshot=(requestId)"));
+  assert.ok(bridge.includes("{requestId}:{})"));
 });
