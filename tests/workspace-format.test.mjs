@@ -188,7 +188,7 @@ test("snapshot capture waits for the current iframe to finish loading before req
   const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
   assert.ok(main.includes("this.editorReadiness.begin()"));
   assert.ok(main.includes("await this.editorReadiness.wait(generation,8000)"));
-  assert.ok(main.includes("generation !== this.frameGeneration"));
+  assert.ok(main.includes("generation!==this.frameGeneration"));
   assert.ok(main.includes("this.resolveSnapshotWaiter(requestId,null)"));
   assert.ok(main.includes("this.saveFreshSnapshot(undefined,false)"));
   assert.ok(main.includes("The current editor did not return a fresh snapshot."));
