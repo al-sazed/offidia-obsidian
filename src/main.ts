@@ -174,7 +174,8 @@ class OffidiaView extends TextFileView {
     }
   };
   private readonly createWorkspaceAction: () => void;
-  constructor(leaf:WorkspaceLeaf,createWorkspaceAction:()=>void){super(leaf);this.createWorkspaceAction=createWorkspaceAction;}
+  private readonly duplicateWorkspaceAction: (view: OffidiaView) => void;
+  constructor(leaf:WorkspaceLeaf,createWorkspaceAction:()=>void,duplicateWorkspaceAction:(view:OffidiaView)=>void){super(leaf);this.createWorkspaceAction=createWorkspaceAction;this.duplicateWorkspaceAction=duplicateWorkspaceAction;}
   getViewType():string{return VIEW_TYPE_OFFIDIA;}
   getDisplayText():string{return this.file?this.file.basename.replace(/\.offidia$/i,""):"Offidia";}
   getIcon():string{return "layout-dashboard";}
