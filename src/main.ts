@@ -9,7 +9,7 @@ interface HostMessage { channel: string; protocol: number; type: string; payload
 
 export default class OffidiaPlugin extends Plugin {
   async onload(): Promise<void> {
-    this.registerView(VIEW_TYPE_OFFIDIA, (leaf: WorkspaceLeaf) => new OffidiaView(leaf, () => this.createWorkspace()));
+    this.registerView(VIEW_TYPE_OFFIDIA, (leaf: WorkspaceLeaf) => new OffidiaView(leaf, () => this.createWorkspace(), (view) => this.duplicateWorkspace(view)));
     this.registerExtensions(["offidia"], VIEW_TYPE_OFFIDIA);
     this.registerEvent(this.app.workspace.on("file-open", (file) => {
       if (file) void this.routeMarkdownWorkspace(file);
@@ -42,6 +42,30 @@ export default class OffidiaPlugin extends Plugin {
     }});
   }
   private readonly routingMarkdown = new WeakSet<WorkspaceLeaf>();
+  private async duplicateWorkspace(view: OffidiaView): Promise<void> {
+    const source = view.file;
+    if (!source) return;
+    try {
+      await view.save();
+      const markdown = source.extension === "md";
+      const suffix = markdown ? ".offidia.md" : ".offidia";
+      const base = markdown ? source.basename.replace(/\\.offidia$/i, "") : source.basename;
+      const folder = source.path.includes("/") ? source.path.slice(0, source.path.lastIndexOf("/") + 1) : "";
+      let name = base + " copy";
+      let targetPath = folder + name + suffix;
+      let index = 2;
+      while (this.app.vault.getAbstractFileByPath(targetPath)) {
+        name = base + " copy " + index++;
+        targetPath = folder + name + suffix;
+      }
+      const target = await this.app.vault.create(targetPath, view.getViewData());
+      await view.leaf.setViewState({ type: VIEW_TYPE_OFFIDIA, state: { file: target.path } });
+      new Notice("Workspace copy created: " + target.path);
+    } catch (error) {
+      new Notice("Could not create workspace copy: " + errorMessage(error));
+    }
+  }
+
 
   private async convertLegacyWorkspace(view: OffidiaView): Promise<void> {
     const sourceFile = view.file;
@@ -138,7 +162,7 @@ class OffidiaView extends TextFileView {
         break;
       case "changed": if(!this.loading)this.postToFrame("snapshot"); break;
       case "state": this.acceptSnapshot(message.payload); this.resolveSnapshotWaiters(); break;
-      case "save-now": void this.save(); break;
+      case "save-now": void this.save(); break;\n      case "save-as": this.duplicateWorkspaceAction(this); break;
       case "error": this.loading=false;this.showError(stringValue(message.payload?.message,"The Offidia engine reported an error."));break;
     }
   };
