@@ -200,7 +200,7 @@ class OffidiaView extends TextFileView {
       ? { ...(state as Record<string, unknown>) }
       : {};
     const subpath = typeof this.ephemeralState.subpath === "string" ? this.ephemeralState.subpath : "";
-    const match = /^#?\\^(.+)$/.exec(subpath);
+    const match = /^#?\^(.+)$/.exec(subpath);
     this.pendingPageBlockId = match ? match[1] : "";
     this.openPendingPage();
   }
@@ -243,7 +243,7 @@ class OffidiaView extends TextFileView {
       this.snapshottingForSave = false;
     }
     if (!captured) {
-      this.showError("Obsidia could not confirm the latest editor snapshot. The vault file was left unchanged to avoid overwriting it with stale content.");
+      this.showError("Offidia could not confirm the latest editor snapshot. The vault file was left unchanged to avoid overwriting it with stale content.");
       return false;
     }
     await super.save(clear);
