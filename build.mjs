@@ -112,12 +112,20 @@ await build({ entryPoints:[path.join(root,"src","main.ts")], bundle:true, platfo
 const bundlePath = path.join(root, "main.js");
 const bundle = fs.readFileSync(bundlePath, "utf8");
 for (const marker of [
-  "window.offidiaObsidianHost.save();",
+  "this.app.vault.modify(targetFile,next)",
+  "persistCurrentFrameBeforeSwitch",
+  "captureSnapshotPayload"
+]) {
+  if (!bundle.includes(marker)) fail("Generated plugin bundle is missing a vault-writer marker: " + marker);
+}
+const engine = fs.readFileSync(htmlPath, "utf8");
+for (const marker of [
+  "window.offidiaObsidianHost.save(); else saveNow();",
   "Saved in Obsidian vault",
   'case "save-complete"',
   'hostSaveState="saving"',
-  "this.app.vault.modify(targetFile,next)"
+  "function onStatusClick() {\\n  if (window.offidiaObsidianHost)"
 ]) {
-  if (!bundle.includes(marker)) fail("Generated plugin bundle is missing a vault-persistence marker: " + marker);
+  if (!engine.includes(marker)) fail("Generated Offidia engine is missing a host-save integration marker: " + marker);
 }
 console.log("[build] Offidia engine embedded; Obsidian vault persistence and status bridge verified.");

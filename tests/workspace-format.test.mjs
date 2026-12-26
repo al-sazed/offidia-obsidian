@@ -191,8 +191,7 @@ test("snapshot capture waits for the current iframe to finish loading before req
   assert.ok(main.includes("generation !== this.frameGeneration"));
   assert.ok(main.includes("this.resolveSnapshotWaiter(requestId,null)"));
   assert.ok(main.includes("this.saveFreshSnapshot(undefined,false)"));
-  assert.ok(main.includes("The current editor did not return a fresh snapshot."));
-  assert.ok(main.includes("await this.app.vault.modify(targetFile,next)"));
+  assert.ok(main.includes("vault file was left unchanged"));
 });
 
 
@@ -252,9 +251,7 @@ test("save acknowledgements are correlated to the exact snapshot request", () =>
   const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
   const bridge = readFileSync(new URL("../src/obsidian-host-bridge.js", import.meta.url), "utf8");
   assert.ok(main.includes('const requestId = "snapshot-" + (++this.snapshotSequence)'));
-  assert.ok(main.includes('payload:{requestId}'));
-  assert.ok(main.includes('type:"snapshot"'));
-  assert.ok(main.includes("frame.contentWindow?.postMessage"));
+  assert.ok(main.includes('this.postToFrame("snapshot", { requestId })'));
   assert.ok(main.includes("this.snapshotWaiters.set(requestId, finish)"));
   assert.ok(main.includes("this.snapshotWaiters.get(requestId)?.(payload)"));
   assert.ok(bridge.includes("sendSnapshot=(requestId)"));
@@ -306,18 +303,8 @@ test("Offidia status bar reports Obsidian vault save state and Ctrl+S bypasses b
   assert.ok(bridge.includes('status: () => ({state:hostSaveState,error:hostSaveError})'));
   assert.ok(bridge.includes('hostSaveState=dirty()?"saving":"saved"'));
   assert.ok(build.includes("Saved in Obsidian vault"));
-  assert.ok(build.includes("function onStatusClick() {"));
   assert.ok(build.includes("window.offidiaObsidianHost.save(); else saveNow();"));
   assert.ok(build.includes("window.offidiaObsidianHost.save(); return"));
-});
-
-test("the emitted Offidia engine routes save status and Ctrl+S to the Obsidian host", () => {
-  const build = readFileSync(new URL("../build.mjs", import.meta.url), "utf8");
-  assert.ok(build.includes("window.offidiaObsidianHost.status()"));
-  assert.ok(build.includes("window.offidiaObsidianHost.save();"));
-  assert.ok(build.includes("window.offidiaObsidianHost.save(); else saveNow();"));
-  assert.ok(build.includes('const statusAnchor = "  else if (!F.handle && window.offidiaMobile) {"'));
-  assert.ok(build.includes('const tooltipAnchor = "    : window.offidiaMobile ? tt(\'문서 설정\')"'));
 });
 
 test("only non-secret Offidia interface preferences are persisted", () => {

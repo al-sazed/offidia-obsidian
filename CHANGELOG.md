@@ -3,14 +3,6 @@
 ## 0.1.6
 
 - Write fresh Offidia snapshots directly to the captured Obsidian vault file with an external-edit conflict check.
-- Persist the previous iframe snapshot before a reused TextFileView switches files; preserve external-conflict snapshots in a recovery workspace.
-- Trigger vault autosave directly from Offidia document change events and queue a trailing save for edits made during an active write.
-- Acknowledge saved revisions only after Vault.modify completes; show truthful vault save status and route Ctrl+S/status clicks away from standalone HTML downloads.
-- Assert that the generated plugin bundle contains the vault writer, save acknowledgement and status integration.
-
-## 0.1.6
-
-- Write fresh Offidia snapshots directly to the captured Obsidian vault file with an external-edit conflict check.
 - Save the previous iframe snapshot before a reused TextFileView switches files; preserve external-conflict snapshots in a recovery workspace.
 - Trigger vault autosave directly from Offidia document change events and queue a trailing save for edits made during an active write.
 - Acknowledge saved revisions only after `Vault.modify()` completes; show truthful vault save status and route Ctrl+S/status clicks away from standalone HTML downloads.
