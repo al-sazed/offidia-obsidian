@@ -42,7 +42,7 @@ const savePath = path.join(work, "src", "js", "app-mode-save.js");
 let saveCode = fs.readFileSync(savePath, "utf8");
 const saveHook = "async function saveNow() {";
 if (!saveCode.includes(saveHook)) fail("Could not locate the expected Offidia save command hook.");
-saveCode = saveCode.replace(saveHook, saveHook + "\n  if (window.offidiaObsidianHost) { window.offidiaObsidianHost.requestSave(); return }");
+saveCode = saveCode.replace(saveHook, saveHook + "\n  if (window.offidiaObsidianHost) { window.offidiaObsidianHost.save(); return }");
 fs.writeFileSync(savePath, saveCode);
 
 const editPath = path.join(work, "src", "js", "app-mode-save.js");
@@ -56,7 +56,7 @@ const connectPath = path.join(work, "src", "js", "sync-connect.js");
 let connectCode = fs.readFileSync(connectPath, "utf8");
 const saveAsHook = "async function saveAsNewFile() {";
 if (!connectCode.includes(saveAsHook)) fail("Could not locate the expected Offidia Save As hook.");
-connectCode = connectCode.replace(saveAsHook, saveAsHook + "\n  if (window.offidiaObsidianHost) { window.offidiaObsidianHost.requestSave(); toast(tt('Saved in the Obsidian workspace')); return true }");
+connectCode = connectCode.replace(saveAsHook, saveAsHook + "\n  if (window.offidiaObsidianHost) { window.offidiaObsidianHost.save(); toast(tt('Saving in the Obsidian workspace')); return true }");
 fs.writeFileSync(connectPath, connectCode);
 
 const linkPath = path.join(work, "src", "js", "import-html-blocks.js");
