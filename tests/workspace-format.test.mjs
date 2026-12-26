@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseWorkspace, serializeWorkspace, serializeMarkdownWorkspace, createBlankDocument } from "../src/workspace-format.ts";
+import { obsidianBlockIdForPage, parseWorkspace, serializeWorkspace, serializeMarkdownWorkspace, createBlankDocument } from "../src/workspace-format.ts";
 
 test("empty file creates a minimal blank Offidia document", () => {
   const parsed = parseWorkspace("", "Ideas", "Ideas.offidia");
@@ -142,4 +142,40 @@ test("Offidia Save As creates a separate vault workspace without deleting the so
   assert.ok(main.includes("const copiedData = markdown"));
   assert.ok(main.includes("Workspace copy created:"));
   assert.ok(main.includes('parsed.document.docId = "obsidian-" + crypto.randomUUID().replace(/-/g, "")'));
+});
+
+
+test("Markdown page index exposes stable Obsidian block anchors", () => {
+  const document = createBlankDocument("Linkable", "linkable");
+  document.pages.push({
+    id: "p-child-123",
+    title: "Child page",
+    parent: "p-home",
+    created: new Date().toISOString(),
+    blocks: []
+  });
+  const markdown = serializeMarkdownWorkspace(document, [], "1.4.1");
+  assert.equal(obsidianBlockIdForPage("p-child-123"), "offidia-p-child-123");
+  assert.match(markdown, /\\^offidia-p-home/);
+  assert.match(markdown, /\\^offidia-p-child-123/);
+});
+
+test("Obsidian page links preserve subpaths and navigate inside the Offidia workspace", () => {
+  const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
+  const bridge = readFileSync(new URL("../src/obsidian-host-bridge.js", import.meta.url), "utf8");
+  assert.ok(main.includes('this.app.fileManager.generateMarkdownLink(this.file, this.file.path, subpath)'));
+  assert.ok(main.includes("const ephemeralState = leaf.view.getEphemeralState()"));
+  assert.ok(main.includes("}, ephemeralState)"));
+  assert.ok(main.includes('this.postToFrame("open-page",{pageId:page.id})'));
+  assert.ok(bridge.includes('case "open-page"'));
+  assert.ok(bridge.includes("go(pageId)"));
+  assert.ok(bridge.includes("pageId:S.pageId"));
+});
+
+test("saving is refused when the iframe does not confirm a fresh snapshot", () => {
+  const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
+  assert.ok(main.includes("private captureSnapshot(timeoutMs = 1600): Promise<boolean>"));
+  assert.ok(main.includes("if (!captured)"));
+  assert.ok(main.includes("The vault file was left unchanged"));
+  assert.ok(main.includes("this.resolveSnapshotWaiters(false)"));
 });
