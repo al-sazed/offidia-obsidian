@@ -70,19 +70,19 @@ const syncPath = path.join(work, "src", "js", "sync-file.js");
 let syncCode = fs.readFileSync(syncPath, "utf8");
 const statusAnchor = "  else if (!F.handle && window.offidiaMobile) {";
 if (!syncCode.includes(statusAnchor)) fail("Could not locate Offidia's storage-status branch.");
-syncCode = syncCode.replace(statusAnchor, `  else if (!F.handle && window.offidiaObsidianHost) {
+syncCode = syncCode.replace(statusAnchor, \`  else if (!F.handle && window.offidiaObsidianHost) {
     const host = window.offidiaObsidianHost.status();
     if (host.state === "error") { cls = "bad"; text = tt("Vault save failed · Ctrl+S to retry"); }
     else if (host.state === "saving" || dirty()) { cls = "busy"; text = tt("Saving to Obsidian vault…"); }
     else { cls = "ok"; text = tt("Saved in Obsidian vault"); }
   }
-  else if (!F.handle && window.offidiaMobile) {`);
-const statusClickAnchor = "function onStatusClick() {\\n  if (!F.handle && syncingNow()) return";
+  else if (!F.handle && window.offidiaMobile) {\`);
+const statusClickAnchor = "function onStatusClick() {";
 if (!syncCode.includes(statusClickAnchor)) fail("Could not locate Offidia's status click handler.");
-syncCode = syncCode.replace(statusClickAnchor, "function onStatusClick() {\\n  if (window.offidiaObsidianHost) { window.offidiaObsidianHost.save(); return }\\n  if (!F.handle && syncingNow()) return");
+syncCode = syncCode.replace(statusClickAnchor, "function onStatusClick() {\n  if (window.offidiaObsidianHost) { window.offidiaObsidianHost.save(); return }");
 const tooltipAnchor = "    : window.offidiaMobile ? tt('문서 설정')";
 if (!syncCode.includes(tooltipAnchor)) fail("Could not locate Offidia's status tooltip branch.");
-syncCode = syncCode.replace(tooltipAnchor, "    : window.offidiaObsidianHost ? tt('This workspace is stored in the Obsidian vault')\\n    : window.offidiaMobile ? tt('문서 설정')");
+syncCode = syncCode.replace(tooltipAnchor, "    : window.offidiaObsidianHost ? tt('This workspace is stored in the Obsidian vault')\n    : window.offidiaMobile ? tt('문서 설정')");
 fs.writeFileSync(syncPath, syncCode);
 
 const eventsPath = path.join(work, "src", "js", "events.js");
