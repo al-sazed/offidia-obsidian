@@ -191,7 +191,8 @@ test("snapshot capture waits for the current iframe to finish loading before req
   assert.ok(main.includes("generation !== this.frameGeneration"));
   assert.ok(main.includes("this.resolveSnapshotWaiter(requestId,null)"));
   assert.ok(main.includes("this.saveFreshSnapshot(undefined,false)"));
-  assert.ok(main.includes("vault file was left unchanged"));
+  assert.ok(main.includes("The current editor did not return a fresh snapshot."));
+  assert.ok(main.includes("await this.app.vault.modify(targetFile,next)"));
 });
 
 
@@ -251,7 +252,8 @@ test("save acknowledgements are correlated to the exact snapshot request", () =>
   const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
   const bridge = readFileSync(new URL("../src/obsidian-host-bridge.js", import.meta.url), "utf8");
   assert.ok(main.includes('const requestId = "snapshot-" + (++this.snapshotSequence)'));
-  assert.ok(main.includes('this.postToFrame("snapshot", { requestId })'));
+  assert.ok(main.includes("frame.contentWindow?.postMessage"));
+  assert.ok(main.includes('type:"snapshot",payload:{requestId}'));
   assert.ok(main.includes("this.snapshotWaiters.set(requestId, finish)"));
   assert.ok(main.includes("this.snapshotWaiters.get(requestId)?.(payload)"));
   assert.ok(bridge.includes("sendSnapshot=(requestId)"));
