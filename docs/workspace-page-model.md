@@ -2,19 +2,19 @@
 
 ## Decision for the first Obsidian integration
 
-One Obsidian `.offidia` file represents one complete Offidia workspace. Offidia's internal pages, nested pages, database pages, rows, templates, assets, and page relationships remain inside that workspace document.
+One Obsidian `*.offidia.md` Markdown file represents one complete Offidia workspace. Legacy `.offidia` files remain supported for backward compatibility. Offidia's internal pages, nested pages, database pages, rows, templates, assets, and page relationships remain inside that workspace document.
 
-Obsidian's File Explorer shows one file per workspace. Offidia's own sidebar is the page tree for pages inside that workspace.
+Obsidian's File Explorer shows one Markdown file per workspace. Offidia's own sidebar is the page tree for pages inside that workspace. The Markdown file includes frontmatter identifying it as an Offidia workspace, a readable page-title index with stable block IDs, and the complete serialized document in a Base64-encoded HTML comment. This keeps the binary/image-heavy document out of rendered Markdown while retaining a normal `.md` file extension.
 
 This is deliberate. Turning every Offidia subpage into a separate Markdown file by default would split a document model that assumes shared IDs, page parentage, database relations, embedded assets, templates, comments, and undo/history context. It would create two competing sources of truth and introduce synchronization and data-loss risks.
 
 ## File creation rules
 
 - Obsidian's generic **New note** command creates a Markdown note. It must not silently attach that note to whichever Offidia workspace happens to be active.
-- **Offidia: Create new workspace** creates a new `.offidia` file.
+- **Offidia: Create new workspace** creates a new `*.offidia.md` file.
 - **Offidia: Create subpage in active Offidia workspace** creates a child page under the current Offidia page.
 - **Offidia: Create top-level page in active Offidia workspace** creates a page without a parent.
-- Opening an existing `.offidia` file from the File Explorer opens that workspace.
+- Opening a marked `*.offidia.md` file from the File Explorer routes it into the Offidia editor. Existing `.offidia` files continue to open directly through the registered extension.
 
 ## Navigation and linking roadmap
 
@@ -29,4 +29,4 @@ That is a different storage architecture, not a cosmetic option. It would requir
 
 ## Autosave
 
-Every Offidia document mutation is observed by the host bridge. The host requests Obsidian's debounced `TextFileView.requestSave()` when the serialized workspace changes. The integration also captures a fresh iframe snapshot before an explicit save or view close. The vault file is the durable source of truth. Offidia's standalone browser-file picker and download save path must never be used inside the Obsidian iframe.
+Every Offidia document mutation is observed by the host bridge. The host requests Obsidian's debounced `TextFileView.requestSave()` when the serialized workspace changes. The integration also captures a fresh iframe snapshot before an explicit save or view close. The vault Markdown file is the durable source of truth. Offidia's standalone browser-file picker and download save path must never be used inside the Obsidian iframe.
