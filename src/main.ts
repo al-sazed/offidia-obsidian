@@ -120,7 +120,6 @@ class OffidiaView extends TextFileView {
     frame.className="offidia-view-frame";frame.title="";
     frame.setAttribute("sandbox","allow-scripts allow-forms allow-downloads");
     frame.setAttribute("referrerpolicy","no-referrer");
-    frame.setAttribute("aria-label","Offidia workspace editor");
     const theme=this.getObsidianTheme();
     frame.style.colorScheme=theme;
     frame.srcdoc=OFFIDIA_ENGINE.replace("__OFFIDIA_THEME__",theme);
