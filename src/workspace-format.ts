@@ -112,7 +112,7 @@ function parseStandaloneHtml(source: string): ParsedWorkspace {
     if (text) {
       plugins.push({
         text,
-        off: /\bdata-off(?:\s|=|>)/i.test(pluginMatch[1])
+        off: /\bdata-off(?=\s|=|$)/i.test(pluginMatch[1])
       });
     }
   }
