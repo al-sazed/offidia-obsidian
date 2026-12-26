@@ -126,7 +126,7 @@ for (const marker of [
   "Saved in Obsidian vault",
   'case "save-complete"',
   'hostSaveState="saving"',
-  "function onStatusClick() {\\n  if (window.offidiaObsidianHost)"
+  "This workspace is stored in the Obsidian vault"
 ]) {
   if (!engine.includes(marker)) fail("Generated Offidia engine is missing a host-save integration marker: " + marker);
 }
