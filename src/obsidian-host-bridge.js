@@ -15,7 +15,8 @@
   };
   window.offidiaObsidianHost = Object.freeze({
     requestSave: () => post("changed"),
-    save: () => post("save-now"),\n    saveAs: () => post("save-as")
+    save: () => post("save-now"),
+    saveAs: () => post("save-as")
   });
 
   // Catch Save inside the iframe before Offidia's standalone HTML save handler
