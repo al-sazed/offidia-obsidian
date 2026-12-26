@@ -63,7 +63,7 @@ export default class OffidiaPlugin extends Plugin {
       try {
         const source = await this.app.vault.cachedRead(file);
         const header = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(source);
-        marked = !!header && /^offidia-workspace:\\s*(?:true|1|yes)\\s*$/im.test(header[1]);
+        marked = !!header && /^offidia-workspace:\s*(?:true|1|yes)\s*$/im.test(header[1]);
       } catch {
         return;
       }
@@ -73,7 +73,7 @@ export default class OffidiaPlugin extends Plugin {
     const leaves = this.app.workspace.getLeavesOfType("markdown")
       .filter((leaf) => leaf.view instanceof TextFileView && leaf.view.file?.path === file.path);
     for (const leaf of leaves) {
-      const key = file.path + "\\u0000" + leaf.id;
+      const key = file.path + "\u0000" + leaf.id;
       if (this.routingMarkdown.has(key)) continue;
       this.routingMarkdown.add(key);
       try {
