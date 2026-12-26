@@ -3,11 +3,48 @@
   const CHANNEL="offidia-obsidian",PROTOCOL=1;
   let hydrating=false,changeTimer=0;
   const post=(type,payload={})=>window.parent.postMessage({channel:CHANNEL,protocol:PROTOCOL,type,payload},"*");
+  const safePreferenceKeys = new Set([
+    "offidia:theme","offidia:lang","offidia:region","offidia:week-start",
+    "offidia:side-hidden","offidia:side-w","offidia:side-secs","offidia:side-fold",
+    "offidia:fonts","offidia:status-bar","offidia:dir-controls","offidia:right-side"
+  ]);
+  const safePreferencePrefixes = ["offidia:expanded:","offidia:recent:","offidia:fav-open:","offidia:me:","offidia:mode:"];
+  const safePreferenceKey = key => safePreferenceKeys.has(key) || safePreferencePrefixes.some(prefix => key.startsWith(prefix));
+  const safePreferences = () => {
+    const result = {};
+    for (let index=0; index<localStorage.length; index++) {
+      const key=localStorage.key(index), value=key==null?null:localStorage.getItem(key);
+      if(key && safePreferenceKey(key) && typeof value==="string") result[key]=value;
+    }
+    return result;
+  };
+  let restoringPreferences=false, preferenceTimer=0;
+  const schedulePreferenceSave=()=>{
+    if(restoringPreferences)return;
+    window.clearTimeout(preferenceTimer);
+    preferenceTimer=window.setTimeout(()=>post("preferences-changed",{preferences:safePreferences()}),180);
+  };
+  const originalSetItem=localStorage.setItem.bind(localStorage);
+  const originalRemoveItem=localStorage.removeItem.bind(localStorage);
+  const originalClear=localStorage.clear.bind(localStorage);
+  localStorage.setItem=(key,value)=>{originalSetItem(key,value);schedulePreferenceSave();};
+  localStorage.removeItem=(key)=>{originalRemoveItem(key);schedulePreferenceSave();};
+  localStorage.clear=()=>{originalClear();schedulePreferenceSave();};
+  const restorePreferences=value=>{
+    if(!value||typeof value!=="object"||Array.isArray(value))return;
+    restoringPreferences=true;
+    try {
+      for(const [key,item] of Object.entries(value)) {
+        if(safePreferenceKey(key)&&typeof item==="string") originalSetItem(key,item);
+      }
+    } finally {restoringPreferences=false;}
+  };
   const pluginBlocks=()=>PLG.list.map(plugin=>({text:typeof plugin.text==="string"?plugin.text:"",off:plugin.off===true})).filter(plugin=>plugin.text.length>0);
-  const sendSnapshot=(requestId)=>post("state",{document:window.offidia.doc(),plugins:pluginBlocks(),engineVersion:APP_VERSION,encrypted:encOn(),pageId:S.pageId,...(typeof requestId==="string"&&requestId?{requestId}:{})});
+  const sendSnapshot=(requestId)=>post("state",{document:window.offidia.doc(),plugins:pluginBlocks(),engineVersion:APP_VERSION,encrypted:encOn(),pageId:S.pageId,preferences:safePreferences(),...(typeof requestId==="string"&&requestId?{requestId}:{})});
   const loadWorkspace=payload=>{
     if(!payload||typeof payload!=="object"||!payload.document)throw new Error("The host did not provide a valid workspace document.");
     if(payload.document.format==="offidia/encrypted")throw new Error("Password-encrypted Offidia workspaces are not supported in this build.");
+    restorePreferences(payload.preferences);
     hydrating=true;
     try{S.doc.assets={};PLG.list=plgListOf(Array.isArray(payload.plugins)?payload.plugins:[]);if(!window.offidia.loadDoc(payload.document))throw new Error("Offidia rejected the workspace document.");window.offidia.setMode("edit");}
     finally{hydrating=false;}
