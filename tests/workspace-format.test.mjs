@@ -273,6 +273,16 @@ test("Obsidian block IDs stay valid and collision-resistant for imported page ID
 });
 
 
+test("loading a persisted workspace resets Offidia's synthetic load revision to a clean baseline", () => {
+  const bridge = readFileSync(new URL("../src/obsidian-host-bridge.js", import.meta.url), "utf8");
+  assert.ok(bridge.includes("const storedModified=payload.document.modified"));
+  assert.ok(bridge.includes("const storedPages=new Map(payload.document.pages"));
+  assert.ok(bridge.includes("S.doc.modified=storedModified"));
+  assert.ok(bridge.includes("S.savedRev=S.rev"));
+  assert.ok(bridge.includes('hostSaveState="saved"'));
+  assert.ok(bridge.includes("renderStatus()"));
+});
+
 test("autosave writes directly to the captured Obsidian TFile and acknowledges only after the vault write", () => {
   const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
   const bridge = readFileSync(new URL("../src/obsidian-host-bridge.js", import.meta.url), "utf8");

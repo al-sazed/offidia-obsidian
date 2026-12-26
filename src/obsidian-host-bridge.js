@@ -45,9 +45,30 @@
     if(!payload||typeof payload!=="object"||!payload.document)throw new Error("The host did not provide a valid workspace document.");
     if(payload.document.format==="offidia/encrypted")throw new Error("Password-encrypted Offidia workspaces are not supported in this build.");
     restorePreferences(payload.preferences);
+    const storedModified=payload.document.modified;
+    const storedPages=new Map(payload.document.pages
+      .filter(page=>page&&typeof page==="object"&&typeof page.id==="string")
+      .map(page=>[page.id,page]));
     hydrating=true;
-    try{S.doc.assets={};PLG.list=plgListOf(Array.isArray(payload.plugins)?payload.plugins:[]);if(!window.offidia.loadDoc(payload.document))throw new Error("Offidia rejected the workspace document.");window.offidia.setMode("edit");}
-    finally{hydrating=false;}
+    try {
+      S.doc.assets={};
+      PLG.list=plgListOf(Array.isArray(payload.plugins)?payload.plugins:[]);
+      if(!window.offidia.loadDoc(payload.document))throw new Error("Offidia rejected the workspace document.");
+      // Offidia's public loadDoc() calls touched(), incrementing S.rev and
+      // rewriting modified/updated timestamps. In the Obsidian host, loading
+      // an already-persisted document is hydration, not a user edit.
+      S.doc.modified=storedModified;
+      for(const page of S.doc.pages) {
+        const original=storedPages.get(page.id);
+        if(original&&Object.prototype.hasOwnProperty.call(original,"updated"))page.updated=original.updated;
+        else delete page.updated;
+      }
+      S.savedRev=S.rev;
+      hostSaveState="saved";
+      hostSaveError="";
+      window.offidia.setMode("edit");
+      renderStatus();
+    } finally {hydrating=false;}
     post("loaded",{engineVersion:APP_VERSION});
   };
   window.offidiaObsidianHost = Object.freeze({
