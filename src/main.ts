@@ -112,7 +112,8 @@ class OffidiaView extends TextFileView {
         break;
       case "changed": if(!this.loading)this.postToFrame("snapshot"); break;
       case "state": this.acceptSnapshot(message.payload); this.resolveSnapshotWaiters(); break;
-      case "save-now": void this.save(); break;\n      case "error": this.loading=false;this.showError(stringValue(message.payload?.message,"The Offidia engine reported an error."));break;
+      case "save-now": void this.save(); break;
+      case "error": this.loading=false;this.showError(stringValue(message.payload?.message,"The Offidia engine reported an error."));break;
     }
   };
   private readonly createWorkspaceAction: () => void;
