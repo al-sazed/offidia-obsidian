@@ -35,7 +35,7 @@ export default class OffidiaPlugin extends Plugin {
       const view=this.app.workspace.getActiveViewOfType(OffidiaView); if(!view)return false; if(!checking)void view.save(); return true;
     }});
   }
-  private readonly routingMarkdown = new Set<string>();
+  private readonly routingMarkdown = new WeakSet<WorkspaceLeaf>();
 
   private async createWorkspace(): Promise<void> {
     let title = "Untitled", path = title + ".offidia.md", suffix = 2;
@@ -73,15 +73,14 @@ export default class OffidiaPlugin extends Plugin {
     const leaves = this.app.workspace.getLeavesOfType("markdown")
       .filter((leaf) => leaf.view instanceof TextFileView && leaf.view.file?.path === file.path);
     for (const leaf of leaves) {
-      const key = file.path;
-      if (this.routingMarkdown.has(key)) continue;
-      this.routingMarkdown.add(key);
+      if (this.routingMarkdown.has(leaf)) continue;
+      this.routingMarkdown.add(leaf);
       try {
         await leaf.setViewState({ type: VIEW_TYPE_OFFIDIA, state: { file: file.path } });
       } catch (error) {
         new Notice("Could not open Offidia Markdown workspace: " + errorMessage(error));
       } finally {
-        this.routingMarkdown.delete(key);
+        this.routingMarkdown.delete(leaf);
       }
     }
   }
