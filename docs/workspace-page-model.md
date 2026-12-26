@@ -29,4 +29,4 @@ That is a different storage architecture, not a cosmetic option. It would requir
 
 ## Autosave
 
-Every Offidia document mutation is observed by the host bridge. The host requests Obsidian's debounced `TextFileView.requestSave()` when the serialized workspace changes. The integration also captures a fresh iframe snapshot before an explicit save or view close. The vault Markdown file is the durable source of truth. Offidia's standalone browser-file picker and download save path must never be used inside the Obsidian iframe.
+Every Offidia document mutation is observed by the host bridge. The host requests Obsidian's debounced `TextFileView.requestSave()` when the serialized workspace changes. The integration also captures a fresh iframe snapshot before an explicit save or view close. The vault Markdown file is the durable source of truth. Safe UI preferences are stored separately in Obsidian plugin data through an allowlist; credentials and provider tokens are excluded. Offidia's standalone browser-file picker and download save path must never be used inside the Obsidian iframe.
