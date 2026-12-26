@@ -168,6 +168,7 @@ test("Obsidian page links preserve subpaths and navigate inside the Offidia work
   assert.ok(main.includes("const ephemeralState = leaf.view.getEphemeralState()"));
   assert.ok(main.includes("}, ephemeralState)"));
   assert.ok(main.includes('this.postToFrame("open-page",{pageId:page.id})'));
+  assert.ok(main.includes('case "page-opened": this.currentPageId=stringValue(message.payload?.pageId,this.currentPageId); break;'));
   assert.ok(bridge.includes('case "open-page"'));
   assert.ok(bridge.includes("go(pageId)"));
   assert.ok(bridge.includes("pageId:S.pageId"));
