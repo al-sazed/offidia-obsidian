@@ -62,6 +62,21 @@ export function stampPage(workspaceId: string, workspacePath: string, pageId: st
   return content.replace("\n---\n", "\noffidia-hash: \"" + hash(content) + "\"\n---\n");
 }
 
+export function resolveLinks(markdown: string, fromDir: string, targets: Map<string, PlannedPage>): string {
+  return markdown.replace(/\]\(offidia-page:([^)]*)\)/g, (_all: string, id: string) => {
+    const target = targets.get(decodeURIComponent(id));
+    return "](" + (target ? relativeLink(fromDir, target) : "") + ")";
+  });
+}
+
+// Where every page lives: the home page is the workspace file, the others are in the tree.
+export function pageTargets(workspacePath: string, homeId: string, plan: PlannedPage[]): Map<string, PlannedPage> {
+  const targets = new Map(plan.map(page => [page.id, page]));
+  const slash = workspacePath.lastIndexOf("/");
+  targets.set(homeId, { id: homeId, title: "", parent: null, markdown: null, dir: slash < 0 ? "" : workspacePath.slice(0, slash), name: workspacePath.slice(slash + 1).replace(/\.md$/i, "") });
+  return targets;
+}
+
 export function readStamp(content: string): { pageId: string; workspaceId: string; edited: boolean } | null {
   const text = content.replace(/\r\n/g, "\n");
   const header = /^---\n([\s\S]*?)\n---\n/.exec(text);
@@ -77,7 +92,7 @@ export function readStamp(content: string): { pageId: string; workspaceId: strin
 }
 
 function relativeLink(fromDir: string, target: PlannedPage): string {
-  const from = fromDir.split("/"), to = (target.dir + "/" + target.name + ".md").split("/");
+  const from = fromDir ? fromDir.split("/") : [], to = (target.dir + "/" + target.name + ".md").split("/");
   while (from.length && to.length > 1 && from[0] === to[0]) { from.shift(); to.shift(); }
   return [...from.map(() => ".."), ...to].map(part => encodeURIComponent(part)).join("/").replace(/\(/g, "%28").replace(/\)/g, "%29");
 }
@@ -101,8 +116,9 @@ async function removeEmptyFolders(app: App, dir: string, root: string): Promise<
 
 const parentDir = (path: string): string => path.slice(0, path.lastIndexOf("/"));
 
-export async function syncPageTree(app: App, workspacePath: string, workspaceId: string, pages: PageExport[]): Promise<void> {
-  if (!workspaceId || pages.length === 0) return;
+export async function syncPageTree(app: App, workspacePath: string, workspaceId: string, pages: PageExport[], homeId: string): Promise<Map<string, string>> {
+  const paths = new Map<string, string>([[homeId, workspacePath]]);
+  if (!workspaceId || pages.length === 0) return paths;
   const root = treeRoot(workspacePath);
 
   const mine = new Map<string, { file: TFile; content: string; edited: boolean }>();
@@ -113,8 +129,9 @@ export async function syncPageTree(app: App, workspacePath: string, workspaceId:
     if (stamp && stamp.workspaceId === workspaceId && !mine.has(stamp.pageId)) mine.set(stamp.pageId, { file, content, edited: stamp.edited });
   }
 
-  const plan = planTree(pages, root, (path, id) => !!app.vault.getAbstractFileByPath(path) && mine.get(id)?.file.path !== path);
+  const plan = planTree(pages.filter(page => page.id !== homeId), root, (path, id) => !!app.vault.getAbstractFileByPath(path) && mine.get(id)?.file.path !== path);
   const byId = new Map(plan.map(page => [page.id, page]));
+  const targets = pageTargets(workspacePath, homeId, plan);
 
   // Text typed directly into a page file is kept as an ordinary note before the page is regenerated.
   const keepEdit = async (path: string, content: string): Promise<void> => {
@@ -125,6 +142,7 @@ export async function syncPageTree(app: App, workspacePath: string, workspaceId:
   };
 
   for (const page of plan) {
+    paths.set(page.id, page.dir + "/" + page.name + ".md");
     await ensureFolder(app, page.dir);
     const path = page.dir + "/" + page.name + ".md";
     const old = mine.get(page.id);
@@ -134,10 +152,7 @@ export async function syncPageTree(app: App, workspacePath: string, workspaceId:
       await removeEmptyFolders(app, oldDir, root);
     }
     if (page.markdown === null) continue;
-    const body = page.markdown.replace(/\]\(offidia-page:([^)]*)\)/g, (_all: string, id: string) => {
-      const target = byId.get(decodeURIComponent(id));
-      return "](" + (target ? relativeLink(page.dir, target) : "") + ")";
-    });
+    const body = resolveLinks(page.markdown, page.dir, targets);
     const next = stampPage(workspaceId, workspacePath, page.id, body);
     if (!old) await app.vault.create(path, next);
     else if (old.content !== next) {
@@ -153,4 +168,29 @@ export async function syncPageTree(app: App, workspacePath: string, workspaceId:
     await app.vault.trash(old.file, false);
     await removeEmptyFolders(app, dir, root);
   }
+  return paths;
+}
+
+export async function renameWorkspace(app: App, file: TFile, workspaceId: string, title: string): Promise<void> {
+  const slash = file.path.lastIndexOf("/");
+  const dir = slash < 0 ? "" : file.path.slice(0, slash);
+  const base = file.path.slice(slash + 1).replace(/(\.offidia)?\.md$/i, "");
+  const wanted = safeName(title);
+  if (wanted === base) return;
+  const exists = (path: string): boolean => !!app.vault.getAbstractFileByPath(path);
+  const ownFolder = !!dir && (dir === base || dir.endsWith("/" + base));
+  const up = ownFolder ? dir.slice(0, dir.length - base.length) : dir ? dir + "/" : "";
+  const inside = ownFolder ? dir + "/" : up;
+  let name = wanted, index = 2;
+  while (exists(up + name) || exists(inside + name + ".md")) name = wanted + " " + index++;
+
+  let treeFolder = ownFolder ? dir : "";
+  if (!ownFolder) {
+    for (const note of app.vault.getMarkdownFiles()) {
+      if (note.path.startsWith(up + base + "/") && readStamp(await app.vault.read(note))?.workspaceId === workspaceId) treeFolder = up + base;
+    }
+  }
+  await app.vault.rename(file, inside + name + ".md");
+  const folder = treeFolder ? app.vault.getAbstractFileByPath(treeFolder) : null;
+  if (folder) await app.vault.rename(folder, up + name);
 }

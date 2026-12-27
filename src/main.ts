@@ -2,7 +2,7 @@ import { Notice, Plugin, TextFileView, WorkspaceLeaf, TFile } from "obsidian";
 import OFFIDIA_ENGINE from "../.build/offidia.html";
 import { normalizeOffidiaPreferences } from "./preferences";
 import { EditorReadiness } from "./editor-readiness";
-import { safeName, syncPageTree, treeRoot, type PageExport } from "./page-tree";
+import { pageTargets, planTree, renameWorkspace, resolveLinks, safeName, syncPageTree, treeRoot, type PageExport } from "./page-tree";
 import { createBlankDocument, obsidianBlockIdForPage, parseWorkspace, serializeMarkdownWorkspace, serializeWorkspace, type OffidiaPluginBlock, type WorkspacePayload } from "./workspace-format";
 
 const VIEW_TYPE_OFFIDIA = "offidia-workspace";
@@ -99,7 +99,7 @@ export default class OffidiaPlugin extends Plugin {
     try {
       if (!await view.saveAndConfirmSnapshot()) return;
       const markdown = source.extension === "md";
-      const suffix = markdown ? ".offidia.md" : ".offidia";
+      const suffix = markdown ? ".md" : ".offidia";
       const base = markdown ? source.basename.replace(/\.offidia$/i, "") : source.basename;
       const folder = source.path.includes("/") ? source.path.slice(0, source.path.lastIndexOf("/") + 1) : "";
       const ownFolder = markdown && treeRoot(source.path) + "/" === folder;
@@ -145,7 +145,7 @@ export default class OffidiaPlugin extends Plugin {
 
   private freeFolderName(parent: string, wanted: string): string {
     let name = wanted, index = 2;
-    while (this.app.vault.getAbstractFileByPath(parent + name) || this.app.vault.getAbstractFileByPath(parent + name + ".offidia.md")) {
+    while (this.app.vault.getAbstractFileByPath(parent + name) || this.app.vault.getAbstractFileByPath(parent + name + ".md")) {
       name = wanted + " " + index++;
     }
     return name;
@@ -153,7 +153,7 @@ export default class OffidiaPlugin extends Plugin {
 
   private async createWorkspace(): Promise<void> {
     const title = this.freeFolderName("", "Untitled");
-    const path = title + "/" + title + ".offidia.md";
+    const path = title + "/" + title + ".md";
     try {
       const document = createBlankDocument(title, path);
       document.docId = "obsidian-" + crypto.randomUUID().replace(/-/g, "");
@@ -246,7 +246,11 @@ class OffidiaView extends TextFileView {
   private lastSnapshotRevision = -1;
   private treePages: PageExport[] = [];
   private treeTimer: number | null = null;
-  private pendingTree: { path: string; id: string; pages: PageExport[] } | null = null;
+  private pendingTree: { file: TFile; id: string; homeId: string; title: string; pages: PageExport[] } | null = null;
+  private readonly homeTitles = new WeakMap<TFile, string>();
+  private pagePaths = new Map<string, string>();
+  private homePageId = "";
+  private highlighted: Element | null = null;
   private static treeQueue: Promise<void> = Promise.resolve();
   private frameFilePath = "";
   private readonly persistedDataByPath = new Map<string, string>();
@@ -288,6 +292,7 @@ class OffidiaView extends TextFileView {
         if(this.initialSavePending)this.initialSavePending=false;
         this.openPendingPage();
         this.postToFrame("snapshot");
+        void this.save(); // brings files made by older versions up to date
         break;
       case "preferences-changed": this.persistPreferences(message.payload?.preferences); break;
       case "changed": if(!this.loading && !this.switchingFile) void this.save(); break;
@@ -303,7 +308,7 @@ class OffidiaView extends TextFileView {
         }
         break;
       }
-      case "page-opened": this.currentPageId=stringValue(message.payload?.pageId,this.currentPageId); break;
+      case "page-opened": this.currentPageId=stringValue(message.payload?.pageId,this.currentPageId); this.highlightPage(); break;
       case "save-now": void this.save(); break;
       case "save-as": this.duplicateWorkspaceAction(this); break;
       case "error": {
@@ -358,6 +363,12 @@ class OffidiaView extends TextFileView {
     window.addEventListener("message",this.onWindowMessage);
     this.themeObserver = new MutationObserver(() => this.syncTheme());
     this.themeObserver.observe(document.body, { attributes:true, attributeFilter:["class"] });
+    this.registerEvent(this.app.vault.on("rename",(file,oldPath)=>{
+      const saved=this.persistedDataByPath.get(oldPath);
+      if(saved!==undefined){this.persistedDataByPath.delete(oldPath);this.persistedDataByPath.set(file.path,saved);}
+      if(oldPath===this.frameFilePath)this.frameFilePath=file.path;
+    }));
+    this.registerEvent(this.app.workspace.on("active-leaf-change",()=>this.highlightPage()));
     this.createFrame();
   }
   async onClose():Promise<void>{
@@ -365,6 +376,7 @@ class OffidiaView extends TextFileView {
     if(this.frame)await this.saveFreshSnapshot(undefined,false);
     await this.flushTreeSync();
     window.removeEventListener("message",this.onWindowMessage);
+    this.highlighted?.classList.remove("is-active");this.highlighted=null;
     this.themeObserver?.disconnect();this.themeObserver=null;
     this.frame?.remove();this.frame=null;this.root?.remove();this.root=null;
   }
@@ -405,11 +417,15 @@ class OffidiaView extends TextFileView {
     this.installViewData("",true,this.file?.path??"");
   }
   // Waits briefly so that typing a page title does not rename its file on every keystroke.
-  private scheduleTreeSync(path:string):void {
-    if(!path.endsWith(".md") || this.treePages.length===0)return;
-    let id="";
-    try { id=String(parseWorkspace(this.data,"Untitled",path).document.docId??""); } catch { return; }
-    this.pendingTree={path,id,pages:this.treePages};
+  private scheduleTreeSync(file:TFile|null):void {
+    if(!file || file.extension!=="md" || this.treePages.length===0)return;
+    let id="", title="";
+    try {
+      const document=parseWorkspace(this.data,"Untitled",file.path).document;
+      id=String(document.docId??"");
+      title=String((document.pages as {id?:string;title?:string}[]).find(page=>page.id===document.home)?.title??"");
+    } catch { return; }
+    this.pendingTree={file,id,homeId:this.homePageId,title,pages:this.treePages};
     if(this.treeTimer!==null)window.clearTimeout(this.treeTimer);
     this.treeTimer=window.setTimeout(()=>void this.flushTreeSync(),1000);
   }
@@ -418,9 +434,41 @@ class OffidiaView extends TextFileView {
     const job=this.pendingTree;
     this.pendingTree=null;
     if(job) OffidiaView.treeQueue=OffidiaView.treeQueue
-      .then(()=>syncPageTree(this.app,job.path,job.id,job.pages))
+      .then(async()=>{
+        if(this.saveInFlight)await this.saveInFlight;
+        // Rename when the title changes, or when the file still has its starting name.
+        const before=this.homeTitles.get(job.file);
+        const unnamed=/(^|\/)Untitled( \d+)?(\.offidia)?\.md$/.test(job.file.path) && !/^Untitled( \d+)?$/.test(job.title);
+        const sync=()=>syncPageTree(this.app,job.file.path,job.id,job.pages,job.homeId);
+        // Sync first: it clears the separate home-page file that older versions made.
+        let paths=await sync();
+        if(job.title.trim() && ((before!==undefined && before!==job.title) || unnamed)) {
+          await renameWorkspace(this.app,job.file,job.id,job.title);
+          paths=await sync();
+        }
+        this.homeTitles.set(job.file,job.title);
+        if(this.file===job.file){this.pagePaths=paths;this.highlightPage();}
+      })
       .catch(error=>{new Notice("Offidia saved the workspace but could not update its page files: "+errorMessage(error),10000);});
     return OffidiaView.treeQueue;
+  }
+  // Moves the file explorer's selection to the page shown in the editor.
+  private highlightPage():void {
+    this.highlighted?.classList.remove("is-active");this.highlighted=null;
+    if(!this.file || this.app.workspace.getActiveViewOfType(OffidiaView)!==this)return;
+    const path=this.pagePaths.get(this.currentPageId)??this.file.path;
+    const target=this.app.vault.getAbstractFileByPath(path);
+    if(!target)return;
+    for(const leaf of this.app.workspace.getLeavesOfType("file-explorer")) {
+      (leaf.view as unknown as {revealInFolder?:(file:unknown)=>void}).revealInFolder?.(target);
+      window.setTimeout(()=>{
+        const rows=Array.from(leaf.view.containerEl.querySelectorAll(".nav-file-title"));
+        const row=rows.find(element=>element.getAttribute("data-path")===path);
+        if(!row || this.pagePaths.get(this.currentPageId)!==path && this.file?.path!==path)return;
+        rows.forEach(element=>element.classList.remove("is-active"));
+        row.classList.add("is-active");this.highlighted=row;
+      },50);
+    }
   }
   requestSnapshot():void{this.postToFrame("snapshot");}
 
@@ -475,7 +523,7 @@ class OffidiaView extends TextFileView {
 
   private async performFreshSnapshotSave(reportFailure:boolean):Promise<boolean> {
     const targetFile=this.file;
-    const targetPath=targetFile?.path??"";
+    let targetPath=targetFile?.path??"";
     const frame=this.frame;
     const generation=this.frameGeneration;
     this.saveAttempts++;
@@ -487,10 +535,11 @@ class OffidiaView extends TextFileView {
     this.snapshottingForSave=true;
     try {
       const payload=await this.captureSnapshotPayload(frame,generation,2500);
+      targetPath=targetFile.path; // the workspace may have been renamed meanwhile
       if(!payload || frame!==this.frame || generation!==this.frameGeneration || targetPath!==this.frameFilePath) {
         throw new Error("The current editor did not return a fresh snapshot.");
       }
-      const next=this.serializeSnapshotPayload(payload,targetFile.extension);
+      const next=this.serializeSnapshotPayload(payload,targetFile.path);
       const baseline=this.persistedDataByPath.get(targetPath) ?? await this.app.vault.read(targetFile);
       const current=await this.app.vault.read(targetFile);
       if(current!==baseline && current!==next) {
@@ -513,7 +562,7 @@ class OffidiaView extends TextFileView {
         this.clearError();
       }
       this.postToFrame("save-complete",{revision:this.lastSnapshotRevision});
-      this.scheduleTreeSync(targetPath);
+      this.scheduleTreeSync(targetFile);
       return true;
     } catch(error) {
       return this.failSave(errorMessage(error),reportFailure);
@@ -532,7 +581,7 @@ class OffidiaView extends TextFileView {
     try {
       const payload=await this.captureSnapshotPayload(frame,generation,2500);
       if(payload) {
-        content=this.serializeSnapshotPayload(payload,oldFile.extension);
+        content=this.serializeSnapshotPayload(payload,oldFile.path);
         revision=this.lastSnapshotRevision;
       }
     } catch(error) {
@@ -552,7 +601,7 @@ class OffidiaView extends TextFileView {
     }
     this.persistedDataByPath.set(path,content);
     this.data=content;
-    this.scheduleTreeSync(path);
+    this.scheduleTreeSync(oldFile);
     this.lastSaveResult="saved before switching workspaces";
     this.lastSaveError="";
     this.lastSavedPath=path;
@@ -569,7 +618,7 @@ class OffidiaView extends TextFileView {
 
   private async createRecoveryCopy(source:TFile,content:string):Promise<string> {
     const suffix=source.extension==="md"?".offidia.md":".offidia";
-    const base=source.path.replace(/\.offidia\.md$/i,"").replace(/\.offidia$/i,"");
+    const base=source.path.replace(/(\.offidia)?\.md$/i,"").replace(/\.offidia$/i,"");
     let path=base+" (Offidia recovery)"+suffix, index=2;
     while(this.app.vault.getAbstractFileByPath(path))path=base+" (Offidia recovery "+index+++")"+suffix;
     const recovery=await this.app.vault.create(path,content);
@@ -596,7 +645,7 @@ class OffidiaView extends TextFileView {
     });
   }
 
-  private serializeSnapshotPayload(payload:Record<string,unknown>,extension:string):string {
+  private serializeSnapshotPayload(payload:Record<string,unknown>,path:string):string {
     if(payload.encrypted===true)throw new Error("Encrypted Offidia workspaces cannot be saved by this build.");
     const document=payload.document;
     if(!document || typeof document!=="object" || !Array.isArray((document as WorkspacePayload["document"]).pages)) {
@@ -608,8 +657,12 @@ class OffidiaView extends TextFileView {
     this.currentPageId=stringValue(payload.pageId,stringValue((document as WorkspacePayload["document"]).home,""));
     this.persistPreferences(payload.preferences);
     this.treePages=Array.isArray(payload.pages)?payload.pages as PageExport[]:[];
-    return extension==="md"
-      ? serializeMarkdownWorkspace(document as WorkspacePayload["document"],plugins,engineVersion)
+    this.homePageId=stringValue((document as WorkspacePayload["document"]).home,"");
+    const homeText=this.treePages.find(page=>page.id===this.homePageId)?.markdown??"";
+    const others=planTree(this.treePages.filter(page=>page.id!==this.homePageId),treeRoot(path),()=>false);
+    const readable=resolveLinks(homeText,path.slice(0,Math.max(0,path.lastIndexOf("/"))),pageTargets(path,this.homePageId,others));
+    return path.endsWith(".md")
+      ? serializeMarkdownWorkspace(document as WorkspacePayload["document"],plugins,engineVersion,readable)
       : serializeWorkspace(document as WorkspacePayload["document"],plugins,engineVersion);
   }
 
@@ -619,7 +672,7 @@ class OffidiaView extends TextFileView {
     const payload=await this.captureSnapshotPayload(frame,generation,timeoutMs);
     if(!payload || frame!==this.frame || generation!==this.frameGeneration)return false;
     try {
-      this.data=this.serializeSnapshotPayload(payload,this.file?.extension??"md");
+      this.data=this.serializeSnapshotPayload(payload,this.file?.path??"");
       return true;
     } catch(error) {
       this.showError(errorMessage(error));
@@ -668,9 +721,9 @@ class OffidiaView extends TextFileView {
   private acceptSnapshot(payload:Record<string,unknown>|undefined):boolean {
     if(!payload || this.loading || this.switchingFile)return false;
     try {
-      this.data=this.serializeSnapshotPayload(payload,this.file?.extension??"md");
+      this.data=this.serializeSnapshotPayload(payload,this.file?.path??"");
       this.clearError();
-      this.scheduleTreeSync(this.file?.path??"");
+      this.scheduleTreeSync(this.file);
       return true;
     } catch(error) {
       this.showError(errorMessage(error));

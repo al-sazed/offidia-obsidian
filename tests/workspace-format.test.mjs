@@ -118,7 +118,7 @@ test("Markdown workspace parser refuses missing or corrupted hidden payload", ()
 
 test("new workspaces use Markdown files while legacy .offidia files stay supported", () => {
   const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
-  assert.ok(main.includes('path = title + "/" + title + ".offidia.md"'));
+  assert.ok(main.includes('path = title + "/" + title + ".md"'));
   assert.ok(main.includes('serializeMarkdownWorkspace(document, [], "1.4.1")'));
   assert.ok(main.includes('this.registerExtensions(["offidia"], VIEW_TYPE_OFFIDIA)'));
   assert.ok(main.includes('this.app.workspace.on("file-open"'));
@@ -178,7 +178,7 @@ test("Obsidian page links preserve subpaths and navigate inside the Offidia work
   assert.ok(main.includes("const ephemeralState = leaf.view.getEphemeralState()"));
   assert.ok(main.includes("}, ephemeralState)"));
   assert.ok(main.includes('this.postToFrame("open-page",{pageId:page.id})'));
-  assert.ok(main.includes('case "page-opened": this.currentPageId=stringValue(message.payload?.pageId,this.currentPageId); break;'));
+  assert.ok(main.includes('case "page-opened": this.currentPageId=stringValue(message.payload?.pageId,this.currentPageId); this.highlightPage(); break;'));
   assert.ok(bridge.includes('case "open-page"'));
   assert.ok(bridge.includes("go(pageId)"));
   assert.ok(bridge.includes("pageId:S.pageId"));

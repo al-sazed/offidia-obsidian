@@ -103,6 +103,15 @@
     event.stopImmediatePropagation();
     post("save-now");
   }, true);
+  // In an srcdoc frame a "#..." link resolves against the host's address and would unload the editor.
+  window.addEventListener("click", event => {
+    const link = event.target instanceof Element ? event.target.closest('a[href^="#"]') : null;
+    if (!link || event.defaultPrevented || event.button !== 0) return;
+    event.preventDefault();
+    location.hash = link.getAttribute("href");
+  });
+  let reportedPageId="";
+  window.setInterval(()=>{if(hydrating||!hostConnected||S.pageId===reportedPageId)return;reportedPageId=S.pageId;post("page-opened",{pageId:reportedPageId});},250);
   const createPage = async (parentId) => {
     try {
       if (S.mode !== "edit") await enterEdit();
