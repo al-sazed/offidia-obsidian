@@ -40,21 +40,22 @@
     } finally {restoringPreferences=false;}
   };
   const pluginBlocks=()=>PLG.list.map(plugin=>({text:typeof plugin.text==="string"?plugin.text:"",off:plugin.off===true})).filter(plugin=>plugin.text.length>0);
-  // Readable copy of every live page, written into the .md file for Obsidian search and reading.
-  const readableMarkdown=()=>{
-    const ctx={link:id=>{const q=pageById(id);return q?"#"+encodeURIComponent(q.title||""):null},dbLink:()=>null,asset:()=>null};
+  // One Markdown export per live page. The host turns these into the vault file tree.
+  const exportPages=()=>{
+    const ctx={link:id=>pageById(id)?"offidia-page:"+encodeURIComponent(id):null,dbLink:()=>null,asset:()=>null};
     return S.doc.pages.filter(page=>!isTrashed(page.id)).map(page=>{
+      let markdown=null;
       try {
         const tags=pageTags(page).map(tag=>"#"+String(tag).replace(/\s+/g,"-")).join(" ");
         const body=exportPageMd(page,ctx).replace(/^---\n[\s\S]*?\n---\n\n/,"").trim();
-        return tags ? body+"\n\n"+tags : body;
+        markdown=tags ? body+"\n\n"+tags : body;
       } catch(error) {
         console.warn("Offidia: could not convert a page to Markdown",error);
-        return "# "+(page.title||"Untitled");
       }
-    }).join("\n\n");
+      return {id:page.id,title:page.title||"",parent:page.parent||null,markdown};
+    });
   };
-  const sendSnapshot=(requestId)=>post("state",{document:window.offidia.doc(),plugins:pluginBlocks(),markdown:readableMarkdown(),engineVersion:APP_VERSION,encrypted:encOn(),pageId:S.pageId,revision:S.rev,preferences:safePreferences(),...(typeof requestId==="string"&&requestId?{requestId}:{})});
+  const sendSnapshot=(requestId)=>post("state",{document:window.offidia.doc(),plugins:pluginBlocks(),pages:exportPages(),engineVersion:APP_VERSION,encrypted:encOn(),pageId:S.pageId,revision:S.rev,preferences:safePreferences(),...(typeof requestId==="string"&&requestId?{requestId}:{})});
   const loadWorkspace=payload=>{
     if(!payload||typeof payload!=="object"||!payload.document)throw new Error("The host did not provide a valid workspace document.");
     if(payload.document.format==="offidia/encrypted")throw new Error("Password-encrypted Offidia workspaces are not supported in this build.");

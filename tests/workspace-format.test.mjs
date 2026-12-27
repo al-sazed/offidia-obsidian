@@ -118,7 +118,7 @@ test("Markdown workspace parser refuses missing or corrupted hidden payload", ()
 
 test("new workspaces use Markdown files while legacy .offidia files stay supported", () => {
   const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
-  assert.ok(main.includes('path = title + ".offidia.md"'));
+  assert.ok(main.includes('path = title + "/" + title + ".offidia.md"'));
   assert.ok(main.includes('serializeMarkdownWorkspace(document, [], "1.4.1")'));
   assert.ok(main.includes('this.registerExtensions(["offidia"], VIEW_TYPE_OFFIDIA)'));
   assert.ok(main.includes('this.app.workspace.on("file-open"'));
@@ -403,7 +403,7 @@ test("safe UI preferences persist through Obsidian without copying credentials",
 
 test("the host bridge cannot fuse with the engine's final boot() call", () => {
   const build = readFileSync(new URL("../build.mjs", import.meta.url), "utf8");
-  assert.ok(build.includes('() => "\n;" + bridge + close'));
+  assert.ok(build.includes('() => "\\n;" + bridge + close'));
 });
 
 test("readable note text is saved and cannot be mistaken for the data block", () => {

@@ -2,6 +2,7 @@ import { Notice, Plugin, TextFileView, WorkspaceLeaf, TFile } from "obsidian";
 import OFFIDIA_ENGINE from "../.build/offidia.html";
 import { normalizeOffidiaPreferences } from "./preferences";
 import { EditorReadiness } from "./editor-readiness";
+import { safeName, syncPageTree, treeRoot, type PageExport } from "./page-tree";
 import { createBlankDocument, obsidianBlockIdForPage, parseWorkspace, serializeMarkdownWorkspace, serializeWorkspace, type OffidiaPluginBlock, type WorkspacePayload } from "./workspace-format";
 
 const VIEW_TYPE_OFFIDIA = "offidia-workspace";
@@ -51,7 +52,7 @@ export default class OffidiaPlugin extends Plugin {
     this.addCommand({ id:"create-subpage", name:"Create subpage in active Offidia workspace", checkCallback:(checking)=>{
       const view=this.app.workspace.getActiveViewOfType(OffidiaView); if(!view)return false; if(!checking)view.createSubpage(); return true;
     }});
-    this.addCommand({ id:"create-root-page", name:"Create top-level page in active Offidia workspace", checkCallback:(checking)=>{
+    this.addCommand({ id:"create-root-page", name:"New page in current workspace", checkCallback:(checking)=>{
       const view=this.app.workspace.getActiveViewOfType(OffidiaView); if(!view)return false; if(!checking)view.createTopLevelPage(); return true;
     }});
     this.addCommand({ id:"toggle-edit-mode", name:"Toggle editing mode", checkCallback:(checking)=>{
@@ -101,19 +102,17 @@ export default class OffidiaPlugin extends Plugin {
       const suffix = markdown ? ".offidia.md" : ".offidia";
       const base = markdown ? source.basename.replace(/\.offidia$/i, "") : source.basename;
       const folder = source.path.includes("/") ? source.path.slice(0, source.path.lastIndexOf("/") + 1) : "";
-      let name = base + " copy";
-      let targetPath = folder + name + suffix;
-      let index = 2;
-      while (this.app.vault.getAbstractFileByPath(targetPath)) {
-        name = base + " copy " + index++;
-        targetPath = folder + name + suffix;
-      }
+      const ownFolder = markdown && treeRoot(source.path) + "/" === folder;
+      const parent = ownFolder ? folder.slice(0, folder.slice(0, -1).lastIndexOf("/") + 1) : folder;
+      const name = this.freeFolderName(parent, safeName(base + " copy"));
+      const targetPath = parent + (markdown ? name + "/" : "") + name + suffix;
       const parsed = parseWorkspace(view.getViewData(), base, source.path);
       parsed.document.docId = "obsidian-" + crypto.randomUUID().replace(/-/g, "");
       parsed.document.modified = new Date().toISOString();
       const copiedData = markdown
-        ? serializeMarkdownWorkspace(parsed.document, parsed.plugins, parsed.engineVersion, view.getPagesMarkdown())
+        ? serializeMarkdownWorkspace(parsed.document, parsed.plugins, parsed.engineVersion)
         : serializeWorkspace(parsed.document, parsed.plugins, parsed.engineVersion);
+      if (markdown) await this.app.vault.createFolder(parent + name);
       const target = await this.app.vault.create(targetPath, copiedData);
       await view.leaf.setViewState({ type: VIEW_TYPE_OFFIDIA, state: { file: target.path } });
       new Notice("Workspace copy created: " + target.path);
@@ -134,7 +133,7 @@ export default class OffidiaPlugin extends Plugin {
         new Notice("Conversion stopped: " + targetPath + " already exists. The original file was not changed.");
         return;
       }
-      const content = serializeMarkdownWorkspace(parsed.document, parsed.plugins, parsed.engineVersion, view.getPagesMarkdown());
+      const content = serializeMarkdownWorkspace(parsed.document, parsed.plugins, parsed.engineVersion);
       const target = await this.app.vault.create(targetPath, content);
       const leaf = this.app.workspace.getLeaf(false);
       await leaf.setViewState({ type: VIEW_TYPE_OFFIDIA, state: { file: target.path } });
@@ -144,16 +143,22 @@ export default class OffidiaPlugin extends Plugin {
     }
   }
 
-  private async createWorkspace(): Promise<void> {
-    let title = "Untitled", path = title + ".offidia.md", suffix = 2;
-    while (this.app.vault.getAbstractFileByPath(path)) {
-      title = "Untitled " + suffix++;
-      path = title + ".offidia.md";
+  private freeFolderName(parent: string, wanted: string): string {
+    let name = wanted, index = 2;
+    while (this.app.vault.getAbstractFileByPath(parent + name) || this.app.vault.getAbstractFileByPath(parent + name + ".offidia.md")) {
+      name = wanted + " " + index++;
     }
+    return name;
+  }
+
+  private async createWorkspace(): Promise<void> {
+    const title = this.freeFolderName("", "Untitled");
+    const path = title + "/" + title + ".offidia.md";
     try {
       const document = createBlankDocument(title, path);
-      const content = serializeMarkdownWorkspace(document, [], "1.4.1");
-      const file = await this.app.vault.create(path, content);
+      document.docId = "obsidian-" + crypto.randomUUID().replace(/-/g, "");
+      await this.app.vault.createFolder(title);
+      const file = await this.app.vault.create(path, serializeMarkdownWorkspace(document, [], "1.4.1"));
       const leaf = this.app.workspace.getLeaf(true);
       await leaf.setViewState({ type: VIEW_TYPE_OFFIDIA, state: { file: file.path } });
     } catch (error) {
@@ -165,6 +170,21 @@ export default class OffidiaPlugin extends Plugin {
     if (file.extension !== "md") return;
 
     const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
+    const pageId = frontmatter?.["offidia-page-id"];
+    const workspaceFile = frontmatter?.["offidia-workspace-file"];
+    if (typeof pageId === "string" && typeof workspaceFile === "string") {
+      if (!(this.app.vault.getAbstractFileByPath(workspaceFile) instanceof TFile)) return;
+      for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+        if (!(leaf.view instanceof TextFileView) || leaf.view.file?.path !== file.path || this.routingMarkdown.has(leaf)) continue;
+        this.routingMarkdown.add(leaf);
+        try {
+          await leaf.setViewState({ type: VIEW_TYPE_OFFIDIA, state: { file: workspaceFile } }, { subpath: "#^" + obsidianBlockIdForPage(pageId) });
+        } finally {
+          this.routingMarkdown.delete(leaf);
+        }
+      }
+      return;
+    }
     const workspaceFlag = frontmatter?.["offidia-workspace"];
     let marked = workspaceFlag === true
       || workspaceFlag === "true"
@@ -224,7 +244,10 @@ class OffidiaView extends TextFileView {
   private saveInFlight: Promise<boolean> | null = null;
   private saveQueued = false;
   private lastSnapshotRevision = -1;
-  private pagesMarkdown = "";
+  private treePages: PageExport[] = [];
+  private treeTimer: number | null = null;
+  private pendingTree: { path: string; id: string; pages: PageExport[] } | null = null;
+  private static treeQueue: Promise<void> = Promise.resolve();
   private frameFilePath = "";
   private readonly persistedDataByPath = new Map<string, string>();
   private pendingViewData: { data: string; clear: boolean; filePath: string } | null = null;
@@ -331,6 +354,7 @@ class OffidiaView extends TextFileView {
     this.contentEl.empty();this.contentEl.addClass("offidia-view-container");
     this.root=this.contentEl.createDiv({cls:"offidia-view-root"});
     this.addAction("plus","Create another Offidia workspace",()=>this.createWorkspaceAction());
+    this.addAction("file-plus","New page in this workspace",()=>this.createTopLevelPage());
     window.addEventListener("message",this.onWindowMessage);
     this.themeObserver = new MutationObserver(() => this.syncTheme());
     this.themeObserver.observe(document.body, { attributes:true, attributeFilter:["class"] });
@@ -339,6 +363,7 @@ class OffidiaView extends TextFileView {
   async onClose():Promise<void>{
     if(this.switchPromise)await this.switchPromise;
     if(this.frame)await this.saveFreshSnapshot(undefined,false);
+    await this.flushTreeSync();
     window.removeEventListener("message",this.onWindowMessage);
     this.themeObserver?.disconnect();this.themeObserver=null;
     this.frame?.remove();this.frame=null;this.root?.remove();this.root=null;
@@ -379,7 +404,24 @@ class OffidiaView extends TextFileView {
   clear():void {
     this.installViewData("",true,this.file?.path??"");
   }
-  getPagesMarkdown():string{return this.pagesMarkdown;}
+  // Waits briefly so that typing a page title does not rename its file on every keystroke.
+  private scheduleTreeSync(path:string):void {
+    if(!path.endsWith(".md") || this.treePages.length===0)return;
+    let id="";
+    try { id=String(parseWorkspace(this.data,"Untitled",path).document.docId??""); } catch { return; }
+    this.pendingTree={path,id,pages:this.treePages};
+    if(this.treeTimer!==null)window.clearTimeout(this.treeTimer);
+    this.treeTimer=window.setTimeout(()=>void this.flushTreeSync(),1000);
+  }
+  private flushTreeSync():Promise<void> {
+    if(this.treeTimer!==null){window.clearTimeout(this.treeTimer);this.treeTimer=null;}
+    const job=this.pendingTree;
+    this.pendingTree=null;
+    if(job) OffidiaView.treeQueue=OffidiaView.treeQueue
+      .then(()=>syncPageTree(this.app,job.path,job.id,job.pages))
+      .catch(error=>{new Notice("Offidia saved the workspace but could not update its page files: "+errorMessage(error),10000);});
+    return OffidiaView.treeQueue;
+  }
   requestSnapshot():void{this.postToFrame("snapshot");}
 
   async save(clear?: boolean): Promise<void> {
@@ -471,6 +513,7 @@ class OffidiaView extends TextFileView {
         this.clearError();
       }
       this.postToFrame("save-complete",{revision:this.lastSnapshotRevision});
+      this.scheduleTreeSync(targetPath);
       return true;
     } catch(error) {
       return this.failSave(errorMessage(error),reportFailure);
@@ -509,6 +552,7 @@ class OffidiaView extends TextFileView {
     }
     this.persistedDataByPath.set(path,content);
     this.data=content;
+    this.scheduleTreeSync(path);
     this.lastSaveResult="saved before switching workspaces";
     this.lastSaveError="";
     this.lastSavedPath=path;
@@ -563,9 +607,9 @@ class OffidiaView extends TextFileView {
     this.lastSnapshotRevision=typeof payload.revision==="number" && Number.isFinite(payload.revision) ? payload.revision : -1;
     this.currentPageId=stringValue(payload.pageId,stringValue((document as WorkspacePayload["document"]).home,""));
     this.persistPreferences(payload.preferences);
-    this.pagesMarkdown=typeof payload.markdown==="string"?payload.markdown:"";
+    this.treePages=Array.isArray(payload.pages)?payload.pages as PageExport[]:[];
     return extension==="md"
-      ? serializeMarkdownWorkspace(document as WorkspacePayload["document"],plugins,engineVersion,this.pagesMarkdown)
+      ? serializeMarkdownWorkspace(document as WorkspacePayload["document"],plugins,engineVersion)
       : serializeWorkspace(document as WorkspacePayload["document"],plugins,engineVersion);
   }
 
@@ -626,6 +670,7 @@ class OffidiaView extends TextFileView {
     try {
       this.data=this.serializeSnapshotPayload(payload,this.file?.extension??"md");
       this.clearError();
+      this.scheduleTreeSync(this.file?.path??"");
       return true;
     } catch(error) {
       this.showError(errorMessage(error));
