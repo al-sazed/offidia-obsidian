@@ -1,0 +1,9 @@
+{
+  "id": "offidia-workspaces",
+  "name": "Offidia",
+  "version": "0.1.7",
+  "minAppVersion": "1.5.0",
+  "description": "Create and edit Offidia workspaces as native vault files.",
+  "author": "Al Sazed",
+  "isDesktopOnly": true
+}

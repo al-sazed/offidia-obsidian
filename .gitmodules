@@ -1,0 +1,3 @@
+[submodule "vendor/offidia"]
+	path = vendor/offidia
+	url = https://github.com/cr545l/offidia.git

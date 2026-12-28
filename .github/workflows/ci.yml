@@ -1,0 +1,37 @@
+name: CI
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund --package-lock=false
+      - run: npm run verify
+      - name: Assemble Obsidian install bundle
+        run: |
+          rm -rf release/offidia-workspaces
+          mkdir -p release/offidia-workspaces
+          cp main.js manifest.json styles.css release/offidia-workspaces/
+          node --check release/offidia-workspaces/main.js
+          node -e "const m=require('./release/offidia-workspaces/manifest.json'); if(m.id!=='offidia-workspaces'||m.version!=='0.1.7') process.exit(1)"
+          test -s release/offidia-workspaces/main.js
+          test -s release/offidia-workspaces/manifest.json
+          test -s release/offidia-workspaces/styles.css
+      - name: Upload install bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: offidia-workspaces-test-build
+          path: release/offidia-workspaces/
+          if-no-files-found: error
+          retention-days: 14
