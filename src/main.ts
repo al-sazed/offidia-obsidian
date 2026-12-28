@@ -1,8 +1,9 @@
-import { Notice, Plugin, TextFileView, WorkspaceLeaf, TFile } from "obsidian";
+import { Notice, Plugin, PluginSettingTab, Setting, TextFileView, WorkspaceLeaf, TFile } from "obsidian";
 import OFFIDIA_ENGINE from "../.build/offidia.html";
 import { normalizeOffidiaPreferences } from "./preferences";
 import { EditorReadiness } from "./editor-readiness";
-import { pageTargets, planTree, renameWorkspace, resolveLinks, safeName, syncPageTree, treeRoot, type PageExport } from "./page-tree";
+import { renameWorkspace, safeName, syncPageTree, treeRoot, type PageExport } from "./page-tree";
+import { noteIndex, renameInWorkspaceFile, renderEmbed, resolveNote } from "./vault-links";
 import { createBlankDocument, obsidianBlockIdForPage, parseWorkspace, serializeMarkdownWorkspace, serializeWorkspace, type OffidiaPluginBlock, type WorkspacePayload } from "./workspace-format";
 
 const VIEW_TYPE_OFFIDIA = "offidia-workspace";
@@ -14,18 +15,39 @@ interface HostMessage { channel: string; protocol: number; type: string; payload
 export default class OffidiaPlugin extends Plugin {
   private offidiaPreferences: Record<string, string> = {};
   private preferencesSaveTimer: number | null = null;
+  private glass = true;
+  private zoom = 1;
 
   async onload(): Promise<void> {
     const saved = await this.loadData();
     if (saved && typeof saved === "object" && !Array.isArray(saved)) {
       this.offidiaPreferences = normalizeOffidiaPreferences((saved as Record<string, unknown>).preferences);
     }
+    this.glass = (saved as { glass?: unknown } | null)?.glass !== false;
+    this.zoom = Number((saved as { zoom?: unknown } | null)?.zoom) || 1;
+    for (const [id, name, step] of [["zoom-in", "Zoom in", 1], ["zoom-out", "Zoom out", -1], ["zoom-reset", "Reset zoom", 0]] as const) {
+      this.addCommand({ id, name, checkCallback: (checking) => {
+        const view = this.app.workspace.getActiveViewOfType(OffidiaView);
+        if (view && !checking) this.zoomBy(step, view);
+        return !!view;
+      } });
+    }
+    // Links held inside workspaces follow notes that are renamed in Obsidian.
+    this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
+      if (file instanceof TFile) void this.followRename(file, oldPath).catch(error => new Notice("Offidia could not update links: " + errorMessage(error)));
+    }));
+    this.addSettingTab(new OffidiaSettingTab(this.app, this, () => this.glass, (on) => this.setGlass(on)));
+    this.addCommand({ id: "toggle-glass", name: "Toggle glass effect", callback: () => this.setGlass(!this.glass) });
     this.registerView(VIEW_TYPE_OFFIDIA, (leaf: WorkspaceLeaf) => new OffidiaView(
       leaf,
       () => this.createWorkspace(),
       (view) => this.duplicateWorkspace(view),
       () => ({ ...this.offidiaPreferences }),
-      (value) => this.persistOffidiaPreferences(value)
+      (value) => this.persistOffidiaPreferences(value),
+      () => this.glass,
+      () => this.setGlass(!this.glass),
+      () => this.zoom,
+      (step, view) => this.zoomBy(step, view)
     ));
     this.registerExtensions(["offidia"], VIEW_TYPE_OFFIDIA);
     this.registerEvent(this.app.workspace.on("file-open", (file) => {
@@ -80,7 +102,7 @@ export default class OffidiaPlugin extends Plugin {
     if (this.preferencesSaveTimer !== null) window.clearTimeout(this.preferencesSaveTimer);
     this.preferencesSaveTimer = window.setTimeout(() => {
       this.preferencesSaveTimer = null;
-      void this.saveData({ version: 1, preferences: this.offidiaPreferences });
+      void this.saveData({ version: 1, preferences: this.offidiaPreferences, glass: this.glass, zoom: this.zoom });
     }, 250);
   }
 
@@ -88,7 +110,7 @@ export default class OffidiaPlugin extends Plugin {
     if (this.preferencesSaveTimer !== null) {
       window.clearTimeout(this.preferencesSaveTimer);
       this.preferencesSaveTimer = null;
-      void this.saveData({ version: 1, preferences: this.offidiaPreferences });
+      void this.saveData({ version: 1, preferences: this.offidiaPreferences, glass: this.glass, zoom: this.zoom });
     }
   }
 
@@ -143,6 +165,47 @@ export default class OffidiaPlugin extends Plugin {
     }
   }
 
+  private setGlass(on: boolean): void {
+    this.glass = on;
+    void this.saveData({ version: 1, preferences: this.offidiaPreferences, glass: on, zoom: this.zoom });
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_OFFIDIA)) {
+      if (leaf.view instanceof OffidiaView) leaf.view.applyGlass();
+    }
+  }
+
+  private zoomBy(step: number, from: OffidiaView): void {
+    const levels = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5];
+    const next = step === 0 ? 1
+      : step > 0 ? levels.find(level => level > this.zoom + 0.001) ?? 2.5
+      : [...levels].reverse().find(level => level < this.zoom - 0.001) ?? 0.5;
+    this.zoom = next;
+    void this.saveData({ version: 1, preferences: this.offidiaPreferences, glass: this.glass, zoom: next });
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_OFFIDIA)) {
+      if (leaf.view instanceof OffidiaView) leaf.view.applyZoom(leaf.view === from);
+    }
+  }
+
+  private async followRename(file: TFile, oldPath: string): Promise<void> {
+    const oldName = oldPath.slice(oldPath.lastIndexOf("/") + 1);
+    const isNote = file.extension === "md";
+    const oldBase = isNote ? oldName.replace(/\.md$/i, "") : oldName;
+    const base = isNote ? file.basename : file.name;
+    // A move keeps the name, and an ambiguous name may mean another file.
+    if (oldBase === base || /^Untitled( \d+)?$/.test(oldBase) || this.app.vault.getFiles().some(other => other !== file && other.name === oldName)) return;
+    const names = [oldBase, isNote ? oldPath.replace(/\.md$/i, "") : oldPath];
+    const open = new Set<string>();
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_OFFIDIA)) {
+      if (!(leaf.view instanceof OffidiaView) || !leaf.view.file) continue;
+      open.add(leaf.view.file.path);
+      leaf.view.renameLinks(names, base);
+    }
+    for (const note of this.app.vault.getMarkdownFiles()) {
+      if (!open.has(note.path) && this.app.metadataCache.getFileCache(note)?.frontmatter?.["offidia-workspace"]) {
+        await renameInWorkspaceFile(this.app, note, names, base);
+      }
+    }
+  }
+
   private freeFolderName(parent: string, wanted: string): string {
     let name = wanted, index = 2;
     while (this.app.vault.getAbstractFileByPath(parent + name) || this.app.vault.getAbstractFileByPath(parent + name + ".md")) {
@@ -152,10 +215,11 @@ export default class OffidiaPlugin extends Plugin {
   }
 
   private async createWorkspace(): Promise<void> {
-    const title = this.freeFolderName("", "Untitled");
+    const title = this.freeFolderName("", "Workspace");
     const path = title + "/" + title + ".md";
     try {
       const document = createBlankDocument(title, path);
+      (document.pages[0] as { title: string }).title = "Untitled";
       document.docId = "obsidian-" + crypto.randomUUID().replace(/-/g, "");
       await this.app.vault.createFolder(title);
       const file = await this.app.vault.create(path, serializeMarkdownWorkspace(document, [], "1.4.1"));
@@ -246,10 +310,8 @@ class OffidiaView extends TextFileView {
   private lastSnapshotRevision = -1;
   private treePages: PageExport[] = [];
   private treeTimer: number | null = null;
-  private pendingTree: { file: TFile; id: string; homeId: string; title: string; pages: PageExport[] } | null = null;
-  private readonly homeTitles = new WeakMap<TFile, string>();
+  private pendingTree: { file: TFile; id: string; title: string; pages: PageExport[] } | null = null;
   private pagePaths = new Map<string, string>();
-  private homePageId = "";
   private highlighted: Element | null = null;
   private static treeQueue: Promise<void> = Promise.resolve();
   private frameFilePath = "";
@@ -291,6 +353,9 @@ class OffidiaView extends TextFileView {
         this.editorReadiness.markReady(this.frameGeneration);
         if(this.initialSavePending)this.initialSavePending=false;
         this.openPendingPage();
+        this.applyGlass();
+        this.applyZoom();
+        this.sendNoteIndex();
         this.postToFrame("snapshot");
         void this.save(); // brings files made by older versions up to date
         break;
@@ -309,6 +374,18 @@ class OffidiaView extends TextFileView {
         break;
       }
       case "page-opened": this.currentPageId=stringValue(message.payload?.pageId,this.currentPageId); this.highlightPage(); break;
+      case "zoom": this.zoomBy(Number(message.payload?.step)||0,this); break;
+      case "wiki-open": {
+        const target=stringValue(message.payload?.target,"");
+        if(target)void this.app.workspace.openLinkText(target,this.file?.path??"",message.payload?.newLeaf===true);
+        break;
+      }
+      case "open-url": {
+        const url=stringValue(message.payload?.target,"");
+        if(/^https?:\/\//i.test(url))window.open(url);
+        break;
+      }
+      case "wiki-embed": void this.sendEmbed(stringValue(message.payload?.target,"")); break;
       case "save-now": void this.save(); break;
       case "save-as": this.duplicateWorkspaceAction(this); break;
       case "error": {
@@ -331,7 +408,11 @@ class OffidiaView extends TextFileView {
     createWorkspaceAction: () => void,
     duplicateWorkspaceAction: (view: OffidiaView) => void,
     getPreferences: () => Record<string, string>,
-    persistPreferences: (value: unknown) => void
+    persistPreferences: (value: unknown) => void,
+    private readonly glassOn: () => boolean,
+    private readonly toggleGlass: () => void,
+    private readonly zoomLevel: () => number,
+    private readonly zoomBy: (step: number, view: OffidiaView) => void
   ) {
     super(leaf);
     this.createWorkspaceAction = createWorkspaceAction;
@@ -360,6 +441,7 @@ class OffidiaView extends TextFileView {
     this.root=this.contentEl.createDiv({cls:"offidia-view-root"});
     this.addAction("plus","Create another Offidia workspace",()=>this.createWorkspaceAction());
     this.addAction("file-plus","New page in this workspace",()=>this.createTopLevelPage());
+    this.addAction("sparkles","Glass effect on or off",()=>this.toggleGlass());
     window.addEventListener("message",this.onWindowMessage);
     this.themeObserver = new MutationObserver(() => this.syncTheme());
     this.themeObserver.observe(document.body, { attributes:true, attributeFilter:["class"] });
@@ -369,6 +451,11 @@ class OffidiaView extends TextFileView {
       if(oldPath===this.frameFilePath)this.frameFilePath=file.path;
     }));
     this.registerEvent(this.app.workspace.on("active-leaf-change",()=>this.highlightPage()));
+    // The explorer marks the workspace file when it opens; this runs after it.
+    this.registerEvent(this.app.workspace.on("file-open",()=>window.setTimeout(()=>this.highlightPage(),0)));
+    for(const event of ["create","delete"] as const)this.registerEvent(this.app.vault.on(event as "create",()=>this.sendNoteIndex()));
+    this.registerEvent(this.app.vault.on("rename",()=>this.sendNoteIndex()));
+    this.registerEvent(this.app.vault.on("modify",file=>{if(this.embedded.has(file.path))this.postToFrame("wiki-stale",{});}));
     this.createFrame();
   }
   async onClose():Promise<void>{
@@ -423,9 +510,9 @@ class OffidiaView extends TextFileView {
     try {
       const document=parseWorkspace(this.data,"Untitled",file.path).document;
       id=String(document.docId??"");
-      title=String((document.pages as {id?:string;title?:string}[]).find(page=>page.id===document.home)?.title??"");
+      title=String(document.title??"");
     } catch { return; }
-    this.pendingTree={file,id,homeId:this.homePageId,title,pages:this.treePages};
+    this.pendingTree={file,id,title,pages:this.treePages};
     if(this.treeTimer!==null)window.clearTimeout(this.treeTimer);
     this.treeTimer=window.setTimeout(()=>void this.flushTreeSync(),1000);
   }
@@ -436,40 +523,54 @@ class OffidiaView extends TextFileView {
     if(job) OffidiaView.treeQueue=OffidiaView.treeQueue
       .then(async()=>{
         if(this.saveInFlight)await this.saveInFlight;
-        // Rename when the title changes, or when the file still has its starting name.
-        const before=this.homeTitles.get(job.file);
-        const unnamed=/(^|\/)Untitled( \d+)?(\.offidia)?\.md$/.test(job.file.path) && !/^Untitled( \d+)?$/.test(job.title);
-        const sync=()=>syncPageTree(this.app,job.file.path,job.id,job.pages,job.homeId);
-        // Sync first: it clears the separate home-page file that older versions made.
+        const sync=()=>syncPageTree(this.app,job.file.path,job.id,job.pages);
+        // Sync first so that leftovers from older layouts are gone before anything is renamed.
         let paths=await sync();
-        if(job.title.trim() && ((before!==undefined && before!==job.title) || unnamed)) {
-          await renameWorkspace(this.app,job.file,job.id,job.title);
-          paths=await sync();
-        }
-        this.homeTitles.set(job.file,job.title);
+        if(await renameWorkspace(this.app,job.file,job.id,job.title)) paths=await sync();
         if(this.file===job.file){this.pagePaths=paths;this.highlightPage();}
       })
       .catch(error=>{new Notice("Offidia saved the workspace but could not update its page files: "+errorMessage(error),10000);});
     return OffidiaView.treeQueue;
   }
-  // Moves the file explorer's selection to the page shown in the editor.
+  // Marks the open page in the file explorer. revealInFolder is avoided: it moves focus to the explorer,
+  // after which Obsidian no longer treats this view as active.
   private highlightPage():void {
+    const path=this.pagePaths.get(this.currentPageId);
+    const active=!!this.file && this.app.workspace.getMostRecentLeaf()===this.leaf;
+    if(active && !path)return; // the new page has no file yet; the next sync calls again
     this.highlighted?.classList.remove("is-active");this.highlighted=null;
-    if(!this.file || this.app.workspace.getActiveViewOfType(OffidiaView)!==this)return;
-    const path=this.pagePaths.get(this.currentPageId)??this.file.path;
-    const target=this.app.vault.getAbstractFileByPath(path);
-    if(!target)return;
+    if(!active || !path || !this.file)return;
     for(const leaf of this.app.workspace.getLeavesOfType("file-explorer")) {
-      (leaf.view as unknown as {revealInFolder?:(file:unknown)=>void}).revealInFolder?.(target);
-      window.setTimeout(()=>{
-        const rows=Array.from(leaf.view.containerEl.querySelectorAll(".nav-file-title"));
-        const row=rows.find(element=>element.getAttribute("data-path")===path);
-        if(!row || this.pagePaths.get(this.currentPageId)!==path && this.file?.path!==path)return;
-        rows.forEach(element=>element.classList.remove("is-active"));
-        row.classList.add("is-active");this.highlighted=row;
-      },50);
+      // Not part of the public API, so every step tolerates it being absent.
+      const items=(leaf.view as unknown as {fileItems?:Record<string,{selfEl?:HTMLElement;setCollapsed?:(collapsed:boolean)=>void}>}).fileItems;
+      const row=items?.[path]?.selfEl;
+      if(!items || !row)continue;
+      const parts=path.split("/");
+      for(let depth=1;depth<parts.length;depth++)items[parts.slice(0,depth).join("/")]?.setCollapsed?.(false);
+      for(const known of [this.file.path,...this.pagePaths.values()])items[known]?.selfEl?.classList.remove("is-active","has-focus");
+      row.classList.add("is-active");this.highlighted=row;
     }
   }
+  applyZoom(announce=false):void{
+    const zoom=this.zoomLevel();
+    if(this.frame)this.frame.style.zoom=String(zoom);
+    if(announce)this.postToFrame("zoom-changed",{zoom});
+  }
+  renameLinks(names:string[],to:string):void{this.postToFrame("wiki-rename",{names,to});}
+  private indexTimer:number|null=null;
+  private readonly embedded=new Set<string>();
+  private sendNoteIndex():void{
+    if(this.indexTimer!==null)window.clearTimeout(this.indexTimer);
+    this.indexTimer=window.setTimeout(()=>{this.indexTimer=null;this.postToFrame("wiki-index",{notes:noteIndex(this.app,this.file?.path??"")});},200);
+  }
+  private async sendEmbed(target:string):Promise<void>{
+    const source=this.file?.path??"";
+    const found=resolveNote(this.app,target,source);
+    if(found)this.embedded.add(found.path);
+    try { this.postToFrame("wiki-embed-result",await renderEmbed(this.app,this,source,target)); }
+    catch(error) { this.postToFrame("wiki-embed-result",{target,html:"<p>Could not show this note.</p>"}); console.warn("Offidia embed",error); }
+  }
+  applyGlass():void{this.postToFrame("set-glass",{on:this.glassOn()});}
   requestSnapshot():void{this.postToFrame("snapshot");}
 
   async save(clear?: boolean): Promise<void> {
@@ -657,12 +758,8 @@ class OffidiaView extends TextFileView {
     this.currentPageId=stringValue(payload.pageId,stringValue((document as WorkspacePayload["document"]).home,""));
     this.persistPreferences(payload.preferences);
     this.treePages=Array.isArray(payload.pages)?payload.pages as PageExport[]:[];
-    this.homePageId=stringValue((document as WorkspacePayload["document"]).home,"");
-    const homeText=this.treePages.find(page=>page.id===this.homePageId)?.markdown??"";
-    const others=planTree(this.treePages.filter(page=>page.id!==this.homePageId),treeRoot(path),()=>false);
-    const readable=resolveLinks(homeText,path.slice(0,Math.max(0,path.lastIndexOf("/"))),pageTargets(path,this.homePageId,others));
     return path.endsWith(".md")
-      ? serializeMarkdownWorkspace(document as WorkspacePayload["document"],plugins,engineVersion,readable)
+      ? serializeMarkdownWorkspace(document as WorkspacePayload["document"],plugins,engineVersion)
       : serializeWorkspace(document as WorkspacePayload["document"],plugins,engineVersion);
   }
 
@@ -788,3 +885,16 @@ function normalizePluginPayload(value:unknown):OffidiaPluginBlock[]{
 }
 function stringValue(value:unknown,fallback:string):string{return typeof value==="string"&&value.length>0?value:fallback;}
 function errorMessage(error:unknown):string{return error instanceof Error?error.message:String(error);}
+
+class OffidiaSettingTab extends PluginSettingTab {
+  constructor(app: Plugin["app"], plugin: Plugin, private readonly glassOn: () => boolean, private readonly setGlass: (on: boolean) => void) {
+    super(app, plugin);
+  }
+  display(): void {
+    this.containerEl.empty();
+    new Setting(this.containerEl)
+      .setName("Glass effect")
+      .setDesc("Frosted menus, soft colour glows and smooth motion in the Offidia editor.")
+      .addToggle(toggle => toggle.setValue(this.glassOn()).onChange(value => this.setGlass(value)));
+  }
+}

@@ -388,7 +388,7 @@ test("safe UI preferences persist through Obsidian without copying credentials",
   const bridge = readFileSync(new URL("../src/obsidian-host-bridge.js", import.meta.url), "utf8");
   const build = readFileSync(new URL("../build.mjs", import.meta.url), "utf8");
   assert.ok(main.includes("await this.loadData()"));
-  assert.ok(main.includes("this.saveData({ version: 1, preferences: this.offidiaPreferences })"));
+  assert.ok(main.includes("this.saveData({ version: 1, preferences: this.offidiaPreferences, glass: this.glass, zoom: this.zoom })"));
   assert.ok(bridge.includes('post("preferences-changed",{preferences:safePreferences()})'));
   assert.ok(bridge.includes("restorePreferences(payload.preferences)"));
   assert.ok(bridge.includes("preferences:safePreferences()"));

@@ -42,52 +42,54 @@ test("sync links subpages, is stable, and removes only untouched deleted pages",
     { id: "p", title: "Parent", parent: null, markdown: "[Child](offidia-page:c)" },
     { id: "c", title: "My child", parent: "p", markdown: "x" }
   ];
-  await syncPageTree(app, "W/W.offidia.md", "w", pages, "home");
+  await syncPageTree(app, "W/W.offidia.md", "w", pages);
   assert.ok(files.get("W/Parent.md").includes("[Child](Parent/My%20child.md)"));
   const before = [...files];
-  await syncPageTree(app, "W/W.offidia.md", "w", pages, "home");
+  await syncPageTree(app, "W/W.offidia.md", "w", pages);
   assert.deepEqual([...files], before);
-  await syncPageTree(app, "W/W.offidia.md", "w", [pages[0]], "home");
+  await syncPageTree(app, "W/W.offidia.md", "w", [pages[0]]);
   assert.deepEqual([...files.keys()], ["W/Parent.md"]);
   assert.ok(!folders.has("W/Parent"));
 });
 
-test("the home page stays in the workspace file, which is renamed with its folder", async () => {
-  const files = new Map([["Untitled/Untitled.md", "workspace"]]), folders = new Set(["Untitled"]);
-  const app = { vault: {
-    getAbstractFileByPath: path => files.has(path) || folders.has(path) ? { path } : null,
-    getMarkdownFiles: () => [...files.keys()].map(path => ({ path })),
+function vaultOf(initial) {
+  const files = new Map(Object.entries(initial)), folders = new Set(), entries = new Map();
+  for (const path of files.keys()) folders.add(path.slice(0, path.lastIndexOf("/")));
+  const entry = path => entries.get(path) ?? entries.set(path, { path }).get(path);
+  return { files, entry, app: { vault: {
+    getAbstractFileByPath: path => files.has(path) || folders.has(path) ? entry(path) : null,
+    getMarkdownFiles: () => [...files.keys()].map(entry),
     read: async file => files.get(file.path),
-    rename: async (entry, path) => {
-      const old = entry.path;
-      for (const [key, data] of [...files]) if (key === old || key.startsWith(old + "/")) { files.delete(key); files.set(path + key.slice(old.length), data); }
+    create: async (path, data) => { assert.ok(!files.has(path)); files.set(path, data); },
+    modify: async (file, data) => { files.set(file.path, data); },
+    createFolder: async path => { folders.add(path); },
+    trash: async file => { files.delete(file.path); entries.delete(file.path); },
+    rename: async (target, path) => {
+      const old = target.path;
+      for (const [key, data] of [...files]) if (key === old || key.startsWith(old + "/")) {
+        const moved = entry(key), next = path + key.slice(old.length);
+        files.delete(key); files.set(next, data); entries.delete(key); moved.path = next; entries.set(next, moved);
+      }
       if (folders.delete(old)) folders.add(path);
-      entry.path = path;
+      target.path = path;
     }
-  } };
-  await syncPageTree(app, "Untitled/Untitled.md", "w", [{ id: "home", title: "Untitled", parent: null, markdown: "x" }], "home");
-  assert.equal(files.size, 1);
-  await renameWorkspace(app, { path: "Untitled/Untitled.md" }, "w", "Trip");
-  assert.deepEqual([...files.keys()], ["Trip/Trip.md"]);
+  } } };
+}
+
+test("the first page has its own file and the folder takes the workspace name", async () => {
+  const { app, files, entry } = vaultOf({ "Test 0/Test 0.md": "workspace" });
+  const pages = [{ id: "home", title: "Test 0", parent: null, markdown: "a" }, { id: "b", title: "Test 1", parent: null, markdown: "b" }];
+  await syncPageTree(app, "Test 0/Test 0.md", "w", pages);
+  assert.equal(await renameWorkspace(app, entry("Test 0/Test 0.md"), "w", "Demo"), true);
+  await syncPageTree(app, "Demo/Demo.md", "w", pages);
+  assert.deepEqual([...files.keys()].sort(), ["Demo/Demo.md", "Demo/Test 0.md", "Demo/Test 1.md"]);
 });
 
-test("a two-file workspace from the older layout becomes one file named after its title", async () => {
-  const files = new Map([["Untitled/Untitled.offidia.md", "workspace"], ["Untitled/Trip.md", stampPage("w", "Untitled/Untitled.offidia.md", "home", "# Trip")]]);
-  const folders = new Set(["Untitled"]);
-  const app = { vault: {
-    getAbstractFileByPath: path => files.has(path) || folders.has(path) ? { path, children: [1] } : null,
-    getMarkdownFiles: () => [...files.keys()].map(path => ({ path })),
-    read: async file => files.get(file.path),
-    trash: async file => { files.delete(file.path); },
-    rename: async (entry, path) => {
-      const old = entry.path;
-      for (const [key, data] of [...files]) if (key === old || key.startsWith(old + "/")) { files.delete(key); files.set(path + key.slice(old.length), data); }
-      if (folders.delete(old)) folders.add(path);
-      entry.path = path;
-    }
-  } };
-  const workspace = { path: "Untitled/Untitled.offidia.md" };
-  await syncPageTree(app, workspace.path, "w", [{ id: "home", title: "Trip", parent: null, markdown: "# Trip" }], "home");
-  await renameWorkspace(app, workspace, "w", "Trip");
-  assert.deepEqual([...files.keys()], ["Trip/Trip.md"]);
+test("a page with the workspace's name does not take its place", async () => {
+  const { app, files, entry } = vaultOf({ "Old/Old.md": "workspace" });
+  const pages = [{ id: "home", title: "Demo", parent: null, markdown: "a" }];
+  await syncPageTree(app, "Old/Old.md", "w", pages);
+  await renameWorkspace(app, entry("Old/Old.md"), "w", "Demo");
+  await syncPageTree(app, "Demo/Demo.md", "w", pages);
+  assert.deepEqual([...files.keys()].sort(), ["Demo/Demo 2.md", "Demo/Demo.md"]);
 });

@@ -88,6 +88,19 @@ if (!syncCode.includes(tooltipAnchor)) fail("Could not locate Offidia's status t
 syncCode = syncCode.replace(tooltipAnchor, "    : window.offidiaObsidianHost ? tt('This workspace is stored in the Obsidian vault')\n    : window.offidiaMobile ? tt('문서 설정')");
 fs.writeFileSync(syncPath, syncCode);
 
+const mentionPath = path.join(work, "src", "js", "mention-page.js");
+let mentionCode = fs.readFileSync(mentionPath, "utf8");
+for (const [anchor, replacement] of [
+  ["  const found = pageMatches(q, 8).filter((p) => !ctx.embed || !p.db)\n  const out = [", "  const found = pageMatches(q, 8).filter((p) => !ctx.embed || !p.db)\n  let out = ["],
+  ["  if (ctx.embed) {\n    out.push(", "  out = ogMergeItems(out, q, ctx)\n  if (ctx.embed) {\n    out.push("],
+  ["ctx.miss = items.some((it) => it.page || it.date || it.person)", "ctx.miss = items.some((it) => it.page || it.date || it.person || it.vault)"],
+  ["const q = text.slice(ctx.start + ctx.len, off)\n", "const q = text.slice(ctx.start + ctx.len, off)\n  if (q.includes(']')) return closeMenu()\n"]
+]) {
+  if (!mentionCode.includes(anchor)) fail("Could not locate Offidia's link menu: " + anchor);
+  mentionCode = mentionCode.replace(anchor, () => replacement);
+}
+fs.writeFileSync(mentionPath, mentionCode);
+
 const eventsPath = path.join(work, "src", "js", "events.js");
 let eventsCode = fs.readFileSync(eventsPath, "utf8");
 const saveShortcut = "if (mod && k === 's' && !e.shiftKey) { e.preventDefault(); saveNow(); return }";
@@ -99,7 +112,7 @@ const result = spawnSync(process.execPath, ["tools/build.mjs", "--reset-doc", "-
 if (result.status !== 0) fail("The upstream Offidia build failed.");
 
 let html = fs.readFileSync(htmlPath, "utf8");
-const bridge = fs.readFileSync(path.join(root, "src", "obsidian-host-bridge.js"), "utf8");
+const bridge = fs.readFileSync(path.join(root, "src", "wikilinks.js"), "utf8") + "\n;" + fs.readFileSync(path.join(root, "src", "obsidian-host-bridge.js"), "utf8");
 const close = "\n})();\n</script>";
 if (!html.includes(close)) fail("Could not locate the Offidia runtime closure.");
 html = html.replace(close, () => "\n;" + bridge + close);
@@ -109,6 +122,13 @@ const filePickerShim = '<script>\n(() => {\n for (const key of ["showOpenFilePic
 const marker = "<script>\n'use strict';";
 if (!html.includes(marker)) fail("Could not locate the Offidia application script.");
 html = html.replace(marker, storageShim + filePickerShim + marker);
+const glass = ["glass.css", "editor-extras.css"].map(name => fs.readFileSync(path.join(root, "src", name), "utf8")).join("\n");
+if (!html.includes("</head>")) fail("Could not locate the engine's head element.");
+html = html.replace("</head>", () => "<style>\n" + glass + "</style>\n</head>");
+const motion = fs.readFileSync(path.join(root, "src", "glass.js"), "utf8");
+const bodyEnd = html.lastIndexOf("</body>");
+if (bodyEnd < 0) fail("Could not locate the engine's body end.");
+html = html.slice(0, bodyEnd) + "<script>\n" + motion + "</script>\n" + html.slice(bodyEnd);
 fs.writeFileSync(htmlPath, html, "utf8");
 
 await build({ entryPoints:[path.join(root,"src","main.ts")], bundle:true, platform:"browser", format:"cjs", target:"es2020", outfile:path.join(root,"main.js"), external:["obsidian"], loader:{".html":"text"}, sourcemap:false, legalComments:"none" });

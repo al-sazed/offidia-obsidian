@@ -1,0 +1,8 @@
+::highlight(og-wiki){color:var(--accent);text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--accent) 40%,transparent)}
+.blk:has(>.og-embed){flex-wrap:wrap}
+.og-embed{flex-basis:100%;margin:6px 0;padding:10px 16px;border:1px solid var(--line);border-radius:12px;max-height:420px;overflow:auto;user-select:text}
+.og-embed-title{display:block;font-size:12px;font-weight:600;color:var(--faint);cursor:pointer;margin-bottom:4px}
+.og-embed img{max-width:100%}
+.og-embed a.internal-link{color:var(--accent);cursor:pointer}
+.og-hud{position:fixed;left:50%;bottom:24px;translate:-50% 0;z-index:200;padding:7px 16px;border-radius:999px;background:var(--bg);box-shadow:var(--shadow);font-size:13px;font-variant-numeric:tabular-nums;pointer-events:none}
+

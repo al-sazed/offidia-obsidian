@@ -49,6 +49,7 @@
         const tags=pageTags(page).map(tag=>"#"+String(tag).replace(/\s+/g,"-")).join(" ");
         const body=exportPageMd(page,ctx).replace(/^---\n[\s\S]*?\n---\n\n/,"").trim();
         markdown=tags ? body+"\n\n"+tags : body;
+        markdown=markdown.replace(/\\!(?=\[\[)/g,"!"); // keep ![[embeds]] as Obsidian embeds
       } catch(error) {
         console.warn("Offidia: could not convert a page to Markdown",error);
       }
@@ -112,6 +113,32 @@
   });
   let reportedPageId="";
   window.setInterval(()=>{if(hydrating||!hostConnected||S.pageId===reportedPageId)return;reportedPageId=S.pageId;post("page-opened",{pageId:reportedPageId});},250);
+  // Wikilinks (wikilinks.js) talk to the host through this.
+  window.ogPost=post;
+
+  // Zoom: keys and Ctrl+wheel inside the frame never reach Obsidian, so forward them.
+  window.addEventListener("keydown",event=>{
+    if(!(event.ctrlKey||event.metaKey)||event.altKey)return;
+    const step=["=","+"].includes(event.key)||event.code==="NumpadAdd"?1:["-","_"].includes(event.key)||event.code==="NumpadSubtract"?-1:event.key==="0"?0:null;
+    if(step===null)return;
+    event.preventDefault();event.stopPropagation();
+    post("zoom",{step});
+  },true);
+  let wheelTravel=0;
+  window.addEventListener("wheel",event=>{
+    if(!(event.ctrlKey||event.metaKey)||event.defaultPrevented)return;
+    event.preventDefault();
+    wheelTravel+=event.deltaMode===1?event.deltaY*20:event.deltaY;
+    if(Math.abs(wheelTravel)<40)return;
+    post("zoom",{step:wheelTravel<0?1:-1});
+    wheelTravel=0;
+  },{passive:false});
+  let hud=null,hudTimer=0;
+  const showZoom=zoom=>{
+    if(!hud){hud=document.createElement("div");hud.className="og-hud";hud.setAttribute("role","status");document.body.append(hud);}
+    hud.textContent=Math.round(zoom*100)+"%";
+    window.clearTimeout(hudTimer);hudTimer=window.setTimeout(()=>{hud?.remove();hud=null;},900);
+  };
   const createPage = async (parentId) => {
     try {
       if (S.mode !== "edit") await enterEdit();
@@ -148,7 +175,13 @@
           hostSaveError=typeof message.payload?.message==="string"?message.payload.message:"Vault save failed";
           renderStatus();
           break;
-        case "open-page":{
+        case "set-glass": document.documentElement.classList.toggle("og-glass",message.payload?.on===true); break;
+      case "zoom-changed": showZoom(Number(message.payload?.zoom)||1); break;
+      case "wiki-index": ogSetNotes(message.payload?.notes); ogRefreshEmbeds(); break;
+      case "wiki-stale": ogRefreshEmbeds(); break;
+      case "wiki-embed-result": ogEmbedResult(message.payload||{}); break;
+      case "wiki-rename": ogRenameLinks(message.payload?.names||[],String(message.payload?.to||"")); break;
+      case "open-page":{
           const pageId=typeof message.payload?.pageId==="string"?message.payload.pageId:"";
           if(!pageId||!pageById(pageId)){post("error",{message:"The linked Offidia page no longer exists."});break;}
           go(pageId);
